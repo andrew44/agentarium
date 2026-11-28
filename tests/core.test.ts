@@ -1,0 +1,287 @@
+/** The hook and mod runtime (agentarium/core): translation, decisions, the dispatcher, mods, settings. */
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { describe, test } from 'node:test'
+
+import { runScript, useTemp, withEnv } from './helpers.ts'
+import {
+  checkSettings, defineMod, dispatch, hookInput, HOOK_EVENTS, mergeOutputs, ordered, render, settingProblem, settingValue,
+  stepsFor, validate, type Decision, type HookHandler, type ModDefinition, type ModModule,
+} from '../agentarium/core/index.ts'
+import { getAdapter } from '../agentarium/platform/registry.ts'
+import { MODS } from '../scripts/mods.ts'
+
+let n = 0
+/** A mod with in-memory handlers and a unique id (modules are cached per process by id). */
+function mod(hooks: Record<string, HookHandler>, spec: Partial<ModDefinition> & Pick<ModDefinition, 'hooks'>, extra: Partial<ModModule> = {}): ModDefinition {
+  return defineMod({ id: `t${++n}`, summary: 'a test mod', load: async () => ({ hooks, ...extra }), ...spec })
+}
+
+const claudeTool = (tool: string, input: object = {}) => JSON.stringify({ session_id: 's1', cwd: '/w', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input })
+
+describe('hookInput: every platform translated into one shape', () => {
+  test('the same Bash call, as Claude Code, Copilot CLI and VS Code send it', () => {
+    const cc = hookInput(getAdapter('claude-code'), { session_id: 'a', cwd: '/w', tool_name: 'Bash', tool_input: { command: 'npm test' } }, 'tool_call')
+    const cp = hookInput(getAdapter('copilot'), { sessionId: 'a', cwd: '/w', toolName: 'bash', toolArgs: JSON.stringify({ command: 'npm test' }) }, 'tool_call')
+    const vs = hookInput(getAdapter('vscode'), { sessionId: 'a', cwd: '/w', tool_name: 'run_in_terminal', tool_input: { command: 'npm test' } }, 'tool_call')
+    for (const i of [cc, cp, vs]) {
+      assert.deepEqual([i.sessionId, i.cwd, i.tool?.kind, i.tool?.command, i.toolInput.command], ['a', '/w', 'shell', 'npm test', 'npm test'])
+    }
+    assert.deepEqual([cc.platform, cp.platform, vs.platform], ['claude-code', 'copilot', 'vscode'])
+    assert.ok(Object.isFrozen(cc))
+  })
+
+  test('a prompt and a transcript; nothing invented for the fields an event lacks', () => {
+    const p = hookInput(getAdapter('claude-code'), { session_id: 'a', prompt: 'fix it', transcript_path: '/t.jsonl' }, 'prompt')
+    assert.deepEqual([p.prompt, p.transcript, p.tool, p.toolName], ['fix it', '/t.jsonl', null, ''])
+    const empty = hookInput(getAdapter('copilot'), {}, 'session_end')
+    assert.match(empty.sessionId, /^anon-/)
+    assert.deepEqual([empty.cwd, empty.prompt, empty.transcript], [null, '', null])
+  })
+
+  test("each adapter names its own events, and doesn't pretend to have the others", () => {
+    const cc = getAdapter('claude-code')
+    const cp = getAdapter('copilot')
+    const vs = getAdapter('vscode')
+    assert.equal(cc.hookEvent({ hook_event_name: 'PreToolUse' }), 'tool_call')
+    assert.equal(cp.hookEvent({ hookEventName: 'userPromptSubmitted' }), 'prompt')
+    assert.equal(cp.hookEvent({ hookEventName: 'USERPROMPTSUBMITTED' }), 'prompt')
+    assert.equal(vs.hookEvent({ hookEventName: 'Stop' }), 'turn_end')
+    assert.equal(cc.hookEvent({ hook_event_name: 'NoSuchEvent' }), null)
+    assert.deepEqual(HOOK_EVENTS.filter((e) => cc.hasEvent(e)), [...HOOK_EVENTS])
+    assert.deepEqual(HOOK_EVENTS.filter((e) => !cp.hasEvent(e)), ['subagent_end', 'compact', 'notification', 'turn_end'])
+    assert.deepEqual(HOOK_EVENTS.filter((e) => !vs.hasEvent(e)), ['notification', 'session_end'])
+    assert.ok(getAdapter('some-new-assistant').hasEvent('prompt'), 'an unknown platform is taken at its word')
+  })
+})
+
+describe('render: many decisions, one output the platform understands', () => {
+  const input = (source: string, event: 'tool_call' | 'prompt' | 'tool_result', payload: object = {}) => hookInput(getAdapter(source), payload, event)
+  const warn = (message: string): Decision => ({ action: 'warn', message })
+
+  test('a deny beats an ask; the notices ride along; equal denies are joined', () => {
+    const out = render(getAdapter('claude-code'), input('claude-code', 'tool_call'), [
+      { action: 'ask', message: 'confirm?' }, warn('loop'), { action: 'deny', message: 'flood' }, { action: 'deny', message: 'cap' }, warn('loop'),
+    ])
+    assert.deepEqual(out, { systemMessage: 'loop',
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'flood\n\ncap' } })
+  })
+
+  test('an interrupt beats a deny', () => {
+    const out = render(getAdapter('claude-code'), input('claude-code', 'tool_call'), [{ action: 'deny', message: 'x' }, { action: 'interrupt', message: 'stop' }])
+    assert.deepEqual([out?.continue, out?.stopReason], [false, 'stop'])
+  })
+
+  test('on a prompt the first pause decides alone', () => {
+    const out = render(getAdapter('claude-code'), input('claude-code', 'prompt'), [warn('quote'), { action: 'block', message: 'over budget' },
+      { action: 'context', message: 'note' }])
+    assert.deepEqual(out, { decision: 'block', reason: 'over budget' })
+    const nat = render(getAdapter('claude-code'), input('claude-code', 'prompt'), [{ action: 'native', output: { decision: 'block', reason: 'cold' } }, warn('x')])
+    assert.deepEqual(nat, { decision: 'block', reason: 'cold' })
+  })
+
+  test('notes for the model go where the event takes them', () => {
+    const out = render(getAdapter('claude-code'), input('claude-code', 'prompt'), [{ action: 'context', message: 'a' }, warn('w'), { action: 'context', message: 'b' }])
+    assert.deepEqual(out, { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'a\n\nb' }, systemMessage: 'w' })
+    const tool = render(getAdapter('claude-code'), input('claude-code', 'tool_call'), [{ action: 'context', message: 'n' }])
+    assert.equal(tool?.hookSpecificOutput.hookEventName, 'PreToolUse')
+  })
+
+  test("a platform that can't express a decision gets the nearest it can, never a stricter one", () => {
+    const cp = getAdapter('copilot')
+    assert.deepEqual(render(cp, input('copilot', 'tool_call'), [{ action: 'ask', message: 'scope?' }]),
+      { permissionDecision: 'deny', permissionDecisionReason: 'scope? Ask the user to confirm before doing this; if they agree, try again.' })
+    assert.equal(render(cp, input('copilot', 'prompt'), [warn('ignored by Copilot')]), null)          // Copilot shows no notice
+    assert.equal(render(getAdapter('vscode'), input('vscode', 'tool_result'), [{ action: 'replace', output: { stdout: 'x', stderr: '' } }]), null)
+  })
+
+  test('replace: only the first rewrite of a result counts', () => {
+    const payload = { tool_name: 'Bash', tool_response: { stdout: 'long', stderr: '', interrupted: false } }
+    const out = render(getAdapter('claude-code'), input('claude-code', 'tool_result', payload), [
+      { action: 'replace', output: { stdout: 'short', stderr: '' } }, { action: 'replace', output: { stdout: 'other', stderr: '' } }])
+    assert.deepEqual(out?.hookSpecificOutput.updatedToolOutput, { stdout: 'short', stderr: '', interrupted: false })
+  })
+
+  test('mergeOutputs keeps first values and joins messages', () => {
+    assert.deepEqual(mergeOutputs([{ systemMessage: 'a', x: 1 }, null, { systemMessage: ' ', x: 2 }, { systemMessage: 'b' }]), { systemMessage: 'a\nb', x: 1 })
+    assert.equal(mergeOutputs([{ hookSpecificOutput: { hookEventName: 'X' } }]), null)
+  })
+})
+
+describe('dispatch: one process runs every mod on an event', () => {
+  test('in order; a mod that throws is logged and the rest still run', async (c) => {
+    const t = useTemp(c)
+    const seen: string[] = []
+    const a = mod({ guard: () => { seen.push('a'); throw new Error('boom') } }, { hooks: [{ event: 'tool_call', run: 'guard', platforms: ['claude-code'], order: 20 }] })
+    const b = mod({ guard: () => { seen.push('b'); return { action: 'deny', message: 'no' } } }, { hooks: [{ event: 'tool_call', run: 'guard', platforms: ['claude-code'], order: 10 }] })
+    const d = await withEnv({ AGENTARIUM_DB: t.db }, () => dispatch('tool_call', 'claude-code', claudeTool('Bash'), [a, b], { record: false }))
+    assert.deepEqual(seen, ['b', 'a'])
+    assert.equal(d.output?.hookSpecificOutput.permissionDecision, 'deny')
+    assert.equal(d.results.find((r) => r.mod === a.id)?.error, 'boom')
+    assert.match(readFileSync(t.db + '.err', 'utf8'), /tool_call guard\n.*boom/)
+  })
+
+  test('a prompt stops at the first pause; nothing after it runs', async () => {
+    const ran: string[] = []
+    const mk = (name: string, out: Decision | null, order: number) =>
+      mod({ prompt: () => { ran.push(name); return out } }, { hooks: [{ event: 'prompt', run: 'prompt', platforms: 'all', order }] })
+    const mods = [mk('till', null, 1), mk('budget', { action: 'block', message: 'over' }, 2), mk('quote', { action: 'warn', message: 'q' }, 3)]
+    const d = await dispatch('prompt', 'claude-code', JSON.stringify({ session_id: 's', prompt: 'hi' }), mods, { record: false })
+    assert.deepEqual(ran, ['till', 'budget'])
+    assert.deepEqual([d.output, d.decidedBy], [{ decision: 'block', reason: 'over' }, mods[1].id])
+  })
+
+  test('filters: platform, tool kind, tool name, a missing capability, a switched-off mod', async () => {
+    const calls: string[] = []
+    const h = (name: string): HookHandler => () => { calls.push(name) }
+    const sw = { env: 'AGENTARIUM_X', about: '', default: 'on', values: ['on', 'off'] }
+    const mods = [
+      mod({ g: h('copilot-only') }, { hooks: [{ event: 'tool_call', run: 'g', platforms: ['copilot'], order: 1 }] }),
+      mod({ g: h('edits') }, { hooks: [{ event: 'tool_call', run: 'g', platforms: ['claude-code'], kinds: ['code_edit'], order: 2 }] }),
+      mod({ g: h('agents') }, { hooks: [{ event: 'tool_call', run: 'g', platforms: ['claude-code'], match: 'Agent|Task', order: 3 }] }),
+      mod({ g: h('needs-models') }, { hooks: [{ event: 'tool_call', run: 'g', platforms: ['claude-code'], requires: ['available_models'], order: 4 }] }),
+      mod({ g: h('off') }, { settings: [sw], switch: 'AGENTARIUM_X', hooks: [{ event: 'tool_call', run: 'g', platforms: ['claude-code'], order: 5 }] }),
+      mod({ g: h('shell') }, { hooks: [{ event: 'tool_call', run: 'g', platforms: ['claude-code'], kinds: ['shell'], order: 6 }] }),
+    ]
+    const d = await withEnv({ AGENTARIUM_X: 'off' }, () => dispatch('tool_call', 'claude-code', claudeTool('Bash', { command: 'ls' }), mods, { record: false }))
+    assert.deepEqual(calls, ['shell'])
+    assert.deepEqual(d.skipped.map((s) => s.why), ['not a code_edit call', "Bash doesn't match Agent|Task",
+      "claude-code can't: needs available_models", 'switched off (AGENTARIUM_X=off)'])
+  })
+
+  test('init once, cleanup always, even after a throw', async () => {
+    const life: string[] = []
+    const m = mod({ a: () => { life.push('a') }, b: () => { life.push('b'); throw new Error('x') } },
+      { hooks: [{ event: 'turn_end', run: 'a', platforms: ['claude-code'], order: 1 }, { event: 'turn_end', run: 'b', platforms: ['claude-code'], order: 2 }] },
+      { init: () => { life.push('init') }, cleanup: () => { life.push('cleanup') } })
+    await dispatch('turn_end', 'claude-code', '{}', [m], { record: false })
+    assert.deepEqual(life, ['init', 'a', 'b', 'cleanup'])
+  })
+
+  test('ctx.use reaches only a declared dependency; ctx.setting only a declared setting', async () => {
+    const dep = mod({}, { hooks: [] }, { api: { twice: (x: number) => x * 2 } })
+    const got: unknown[] = []
+    const user = mod({ go: async (_i, ctx) => { got.push((await ctx.use<{ twice: (x: number) => number }>(dep.id)).twice(21)) } },
+      { dependsOn: [dep.id], hooks: [{ event: 'session_end', run: 'go', platforms: ['claude-code'], order: 1 }] })
+    const rogue = mod({ go: async (_i, ctx) => { got.push(await ctx.use(dep.id)) } }, { hooks: [{ event: 'session_end', run: 'go', platforms: ['claude-code'], order: 2 }] })
+    const reader = mod({ go: (_i, ctx) => { got.push(ctx.setting('AGENTARIUM_Y')) } },
+      { settings: [{ env: 'AGENTARIUM_Y', about: '', default: 'warn', values: ['warn', 'block'] }], hooks: [{ event: 'session_end', run: 'go', platforms: ['claude-code'], order: 3 }] })
+    const d = await withEnv({ AGENTARIUM_Y: 'blok' }, () => dispatch('session_end', 'claude-code', '{}', [dep, user, rogue, reader], { record: false }))
+    assert.deepEqual(got, [42, 'warn'])                                  // the typo falls back to the default
+    assert.match(d.results.find((r) => r.mod === rogue.id)!.error!, /without listing it in dependsOn/)
+  })
+
+  test('bad input never throws and never says anything', async () => {
+    const m = mod({ g: (i) => (i.tool?.kind === 'shell' ? { action: 'deny', message: 'x' } : null) }, { hooks: [{ event: 'tool_call', run: 'g', platforms: 'all', order: 1 }] })
+    for (const raw of ['', 'not json', '[1,2]', '{}', '{"tool_name": 5}']) {
+      for (const src of ['claude-code', 'copilot', 'vscode', 'unknown']) {
+        const d = await dispatch('tool_call', src, raw, [m], { record: false })
+        assert.equal(d.output, null, `${src} ${raw}`)
+      }
+    }
+  })
+
+  test('step times are recorded per event, and read back by latency', async (c) => {
+    const t = useTemp(c)
+    const m = mod({ g: () => null }, { hooks: [{ event: 'tool_call', run: 'g', platforms: ['claude-code'], order: 1 }] })
+    await withEnv({ AGENTARIUM_DB: t.db }, () => dispatch('tool_call', 'claude-code', claudeTool('Read'), [m]))
+    assert.deepEqual(t.rows('SELECT DISTINCT event, source FROM controller_events'), [{ event: 'tool_call', source: 'claude-code' }])
+    const { latency } = await import('../scripts/controller.ts')
+    assert.deepEqual(latency(t.db).map((r) => [r.event, r.step]), [['tool_call', m.id], ['tool_call', 'total']])
+  })
+})
+
+describe('mods: definitions, validation, order', () => {
+  const base = { summary: 's', load: async () => ({}) }
+  test('defineMod fills the defaults and finds the switch', () => {
+    const m = defineMod({ id: 'demo', ...base, settings: [{ env: 'AGENTARIUM_DEMO', about: '', default: 'on', values: ['on', 'off'] }] })
+    assert.deepEqual([m.name, m.switch, m.dependsOn, m.hooks], ['demo', 'AGENTARIUM_DEMO', [], []])
+    assert.equal(defineMod({ id: 'quiet', ...base }).switch, null)
+    assert.ok(Object.isFrozen(m))
+  })
+
+  test('validate names duplicates, unknown and circular dependencies, and a switch without off', () => {
+    assert.deepEqual(validate([defineMod({ id: 'a', ...base, dependsOn: ['b'] }), defineMod({ id: 'b', ...base, dependsOn: ['a'] })]),
+      ['circular dependency: a -> b -> a'])
+    const p = validate([
+      defineMod({ id: 'a', ...base }), defineMod({ id: 'a', ...base }),
+      defineMod({ id: 'c', ...base, dependsOn: ['nope'] }), defineMod({ id: 'Bad-Id', ...base }),
+      defineMod({ id: 'd', ...base, switch: 'AGENTARIUM_D', settings: [{ env: 'AGENTARIUM_D', about: '', default: 'on', values: ['on'] }] }),
+    ])
+    for (const want of [/a: declared 2 times/, /c: depends on nope/, /Bad-Id: an id is one lower-case word/, /AGENTARIUM_D has no off/]) {
+      assert.ok(p.some((x) => want.test(x)), `${want}: ${p.join(' | ')}`)
+    }
+  })
+
+  test('ordered puts each dependency first', () => {
+    const mods = [defineMod({ id: 'x', ...base, dependsOn: ['z'] }), defineMod({ id: 'y', ...base }), defineMod({ id: 'z', ...base })]
+    assert.deepEqual(ordered(mods).map((m) => m.id), ['z', 'x', 'y'])
+    assert.throws(() => ordered([defineMod({ id: 'p', ...base, dependsOn: ['p'] })]), /circular/)
+  })
+
+  test('the real catalogue is valid, and every handler it names exists', async () => {
+    assert.deepEqual(validate(MODS), [])
+    for (const m of MODS) {
+      const module = await m.load()
+      for (const h of m.hooks) if (!h.process) assert.equal(typeof module.hooks?.[h.run], 'function', `${m.id} ${h.run}`)
+    }
+  })
+
+  test("each platform's steps follow the catalogue, in order", () => {
+    const names = (src: string, event: Parameters<typeof stepsFor>[1]) => stepsFor(MODS, event, getAdapter(src)).steps.map((s) => s.mod.id)
+    assert.deepEqual(names('claude-code', 'prompt'), ['till', 'budget', 'holdup', 'sommelier', 'haggle', 'ballast', 'doggybag', 'blinkers', 'parrot'])
+    assert.deepEqual(names('claude-code', 'tool_call'), ['diet', 'groundhog', 'haggle', 'blinkers', 'cachebuster', 'toomanycooks'])
+    assert.deepEqual(names('copilot', 'tool_result'), ['till', 'diet', 'colander'])
+    assert.deepEqual(names('vscode', 'tool_result'), ['till'])
+    assert.deepEqual(names('copilot', 'turn_end'), [], 'Copilot CLI has no turn end')
+  })
+})
+
+describe('settings: declared and checked', () => {
+  const spec = { env: 'AGENTARIUM_DIET', about: '', default: 'block', values: ['block', 'warn', 'off'] }
+  test('a valid value is used, an invalid one falls back to the default', () => {
+    assert.equal(settingValue(spec, { AGENTARIUM_DIET: ' WARN ' }), 'warn')
+    assert.equal(settingValue(spec, { AGENTARIUM_DIET: 'blok' }), 'block')
+    assert.equal(settingProblem({ env: 'X', about: '', default: '5', number: { min: 1 } }, '0'), 'below 1')
+    assert.equal(settingProblem({ env: 'X', about: '', default: '5', number: {} }, '£12'), null)
+  })
+
+  test('check names a bad value and a name nothing reads, with the one it probably meant', () => {
+    const p = checkSettings([spec], { AGENTARIUM_DIET: 'blok', AGENTARIUM_DEIT: 'off', AGENTARIUM_HOME: '/x', PATH: '/bin' })
+    assert.deepEqual(p.map((x) => [x.env, x.problem, x.using]), [
+      ['AGENTARIUM_DEIT', 'no part of agentarium reads it (did you mean AGENTARIUM_DIET?)', 'ignored'],
+      ['AGENTARIUM_DIET', 'not one of block, warn, off', 'block'],
+    ])
+  })
+
+  test('agentarium mods check passes on a clean environment and fails on a typo', (c) => {
+    const t = useTemp(c)
+    assert.equal(runScript('mods.ts', ['check'], { env: t.env() }).status, 0)
+    const bad = runScript('mods.ts', ['check'], { env: t.env({ AGENTARIUM_GROUNDHOG: 'sometimes' }) })
+    assert.equal(bad.status, 1)
+    assert.match(bad.stdout, /AGENTARIUM_GROUNDHOG=sometimes: not one of block, interrupt, warn, off; using block/)
+  })
+})
+
+describe('the repository checks', () => {
+  test('lint is clean', () => {
+    const p = runScript('lint.ts')
+    assert.equal(p.status, 0, p.stdout)
+  })
+
+  test('toJs rewrites relative TypeScript imports, and nothing else', async () => {
+    const { toJs } = await import('../scripts/build.ts')
+    assert.equal(toJs(`import { a } from './a.ts'\nexport * from '../b/c.ts'\nimport './side.ts'\nconst m = () => import('./m.ts')\nimport x from 'node:fs'\n` +
+      `const s = 'not ./this.ts'`),
+    `import { a } from './a.js'\nexport * from '../b/c.js'\nimport './side.js'\nconst m = () => import('./m.js')\nimport x from 'node:fs'\nconst s = 'not ./this.ts'`)
+  })
+
+  test('the Claude Code hook file: one controller entry per event, matchers only where every step has one', async () => {
+    const { entries } = await import('../scripts/build.ts')
+    const cc = Object.fromEntries(entries('claude-code'))
+    assert.equal(cc.PreToolUse.length, 1)
+    assert.equal(cc.PreToolUse[0].matcher, null, 'groundhog wants every call')
+    assert.equal(cc.PostToolUse[0].matcher, 'Read|Bash')
+    assert.deepEqual(cc.Stop.map((e: { command: string }) => e.command), ['controller.ts turn_end claude-code', 'statusline.ts --message'])
+  })
+})

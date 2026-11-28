@@ -1,5 +1,6 @@
 /** End-to-end through the real hook command, as each platform runs it. */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
@@ -103,5 +104,23 @@ describe('hook config', () => {
   test('the hook files are what the catalogue generates', () => {
     const p = runScript('build.ts', ['hooks', '--check'])
     assert.equal(p.status, 0, p.stdout + p.stderr)
+  })
+})
+
+describe('every generated hook command, end to end', { skip: process.platform === 'win32' && 'needs a POSIX sh; Windows CI runs the hooks through Git Bash' }, () => {
+  // Each command exactly as the platform runs it (through scripts/run.sh), with input no hook should choke on.
+  test('exits 0 and prints nothing or one JSON object, on every platform', (c) => {
+    const t = useTemp(c)
+    for (const file of ['hooks/hooks.json', 'copilot-hooks.json', 'vscode-hooks.json'] as const) {
+      for (const cmd of hookCommands(file)) {
+        const args = cmd.replaceAll('"', '').split(/\s+/)
+        for (const input of ['', 'not json', '{}', JSON.stringify({ session_id: 'e2e', sessionId: 'e2e', cwd: t.home })]) {
+          const p = spawnSync('sh', [join(ROOT, 'scripts', 'run.sh'), ...args], { input, encoding: 'utf8', env: t.env() as NodeJS.ProcessEnv, timeout: 30_000 })
+          assert.equal(p.status, 0, `${file}: ${cmd} <<< ${input}\n${p.stderr}`)
+          assert.equal(p.stderr, '', `${file}: ${cmd}`)
+          if (p.stdout.trim()) assert.ok(typeof JSON.parse(p.stdout) === 'object', `${file}: ${cmd} printed ${p.stdout}`)
+        }
+      }
+    }
   })
 })
