@@ -168,3 +168,7 @@ vite.config.ts.timestamp-*
 # agentarium doggybags (session notes written into the project folder)
 .doggybag/
 .claude-plugin/types/
+
+# Python
+__pycache__/
+*.pyc
