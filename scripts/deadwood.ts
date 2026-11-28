@@ -27,7 +27,6 @@
 import { existsSync } from 'node:fs'
 import { basename } from 'node:path'
 
-import { findTranscript } from './coach.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import * as ledger from '../agentarium/engine/ledger.ts'
@@ -36,6 +35,7 @@ import * as trace from '../agentarium/engine/trace.ts'
 import { CostEngine, InsightsEngine, OutcomeEngine } from '../agentarium/services/index.ts'
 import { eventSessions } from '../agentarium/services/value.ts'
 import { argValue, isMain, today, type Obj } from '../agentarium/util.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 import { pctChange, period, previous, round2, useCurrency, write } from './common.ts'
 
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6

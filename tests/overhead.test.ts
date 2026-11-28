@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
-import { ROOT, runScript, useTemp, withEnv } from './helpers.ts'
+import { ROOT, runScript, useTemp, withEnv, subscribed } from './helpers.ts'
 
 import * as ballast from '../scripts/ballast.ts'
 import * as waffle from '../scripts/waffle.ts'
@@ -223,10 +223,10 @@ describe('packlight: fixed overhead', () => {
 })
 
 describe('wiring: packlight, ballast, waffle', () => {
-  test('hook, CLI and skills', (c) => {
+  test('hook, CLI and skills', async (c) => {
     const hooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks
     assert.ok(hooks.UserPromptSubmit.some((g: any) => g.hooks.some((h: any) => h.command.endsWith('controller.ts prompt claude-code'))))
-    assert.ok(readFileSync(join(ROOT, 'scripts', 'controller.ts'), 'utf8').includes("import('./ballast.ts')).main([s])"))
+    assert.ok(await subscribed('ballast', 'prompt', 'claude-code', 'prompt'))
     const cli = readFileSync(join(ROOT, 'scripts', 'cli.ts'), 'utf8')
     for (const name of ['pack-light', 'ballast', 'waffle']) {
       assert.ok(cli.includes(`${name.includes('-') ? `'${name}'` : name}: [`), name)

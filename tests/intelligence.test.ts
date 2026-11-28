@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
-import { ROOT, runScript, useTemp, type TempEnv } from './helpers.ts'
+import { ROOT, runScript, useTemp, type TempEnv, subscribed } from './helpers.ts'
 
 import * as bazaar from '../scripts/bazaar.ts'
 import * as blinkers from '../scripts/blinkers.ts'
@@ -596,13 +596,13 @@ describe('blinkers', () => {
 })
 
 describe('wiring', () => {
-  test('hooks, CLI and the quality gate', () => {
-    const cc = readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')
+  test('hooks, CLI and the quality gate', async () => {
     const cp = readFileSync(join(ROOT, 'copilot-hooks.json'), 'utf8')
-    for (const s of [cc, cp]) assert.match(s, /blinkers\.ts guard/)
+    for (const platform of ['claude-code', 'copilot', 'vscode']) {
+      assert.ok(await subscribed('blinkers', 'tool_call', platform, 'guard'), platform)
+      assert.ok(await subscribed('blinkers', 'prompt', platform, 'prompt'), platform)       // through the controller everywhere
+    }
     assert.match(cp, /controller\.ts prompt copilot/)
-    assert.ok(readFileSync(join(ROOT, 'scripts', 'controller.ts'), 'utf8').includes("import('./blinkers.ts')).main(['prompt', s])"))   // Copilot too
-    assert.ok(readFileSync(join(ROOT, 'scripts', 'controller.ts'), 'utf8').includes("import('./blinkers.ts')).main(['prompt'"))       // Claude Code: via the controller
     const cli = readFileSync(join(ROOT, 'scripts', 'cli.ts'), 'utf8')
     for (const name of ["'split-the-bill'", 'bazaar', 'blinkers', "'crystal-ball'", 'deadwood', "'value-meter'", "'agent-forensics'", "'quality-gate'"]) {
       assert.ok(cli.includes(`${name}: [`), name)

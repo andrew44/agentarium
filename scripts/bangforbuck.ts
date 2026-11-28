@@ -22,8 +22,8 @@
 import { basename, join } from 'node:path'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 
-import { findTranscript } from './coach.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
 import * as currency from '../agentarium/engine/currency.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import * as ledger from '../agentarium/engine/ledger.ts'
@@ -33,6 +33,8 @@ import * as trace from '../agentarium/engine/trace.ts'
 import * as value from '../agentarium/services/value.ts'
 import { premiumBilled } from '../agentarium/platform/registry.ts'
 import { argValue, errText, first, isMain, logErr, readPayload, today, type Obj } from '../agentarium/util.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
+import { hook } from './mods.ts'
 
 const round2 = (v: number) => Math.round(v * 100) / 100
 const pct = (a: number, b: number) => (b ? Math.round((a - b) / b * 1000) / 10 : null)
@@ -43,18 +45,13 @@ export function recordTranscript(dbPath: string, path: string, sessionId?: strin
   return value.recordTranscript(dbPath, path, sessionId)
 }
 
-function hook(source: string): void {
-  if ((process.env.AGENTARIUM_BANGFORBUCK ?? '').trim().toLowerCase() === 'off') return
-  try {
-    if (premiumBilled(source)) return                      // no transcript and no prices: nothing to measure
-    const payload = readPayload()
-    const path = first(payload, ['transcript_path', 'transcriptPath'])
-    if (!path) return
-    recordTranscript(defaultDbPath(), String(path), first(payload, ['session_id', 'sessionId']))
-  } catch (e) {
-    logErr(defaultDbPath(), `bangforbuck\n${errText(e)}`)
-  }
+/** Turn end and session end: write the session's ledger row (no transcript, no prices: nothing to measure). */
+const record: HookHandler = (input, ctx) => {
+  if (ctx.setting('AGENTARIUM_BANGFORBUCK') === 'off' || premiumBilled(input.platform) || !input.transcript) return
+  recordTranscript(ctx.dbPath, input.transcript, first(input.payload, ['session_id', 'sessionId']))
 }
+
+export const hooks = { record }
 
 type Money = [string, string, number]
 
@@ -198,12 +195,9 @@ function money(args: string[]): boolean {
   return true
 }
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   const [cmd = 'report', ...args] = argv
-  if (cmd === 'record') {
-    hook(args[0] ?? 'claude-code')
-    return 0
-  }
+  if (cmd === 'record') return hook('bangforbuck', 'record', args[0] ?? 'claude-code', { hooks })
   if (cmd === 'session') return sessionReport(args)
   if (cmd === 'mark') {
     const kind = (args[0] ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
@@ -254,4 +248,4 @@ export function main(argv: string[]): number {
   return 2
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

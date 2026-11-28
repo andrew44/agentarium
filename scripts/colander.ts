@@ -32,6 +32,7 @@ import { mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'nod
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import type { HookHandler } from '../agentarium/core/index.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
 import * as colander from '../agentarium/engine/colander.ts'
 import { withDb } from '../agentarium/engine/db.ts'
@@ -40,10 +41,10 @@ import { ratesFor } from '../agentarium/engine/pricing.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import type { PlatformAdapter, ToolOutput } from '../agentarium/platform/adapter.ts'
 import { Capability } from '../agentarium/platform/capabilities.ts'
-import { getAdapter } from '../agentarium/platform/registry.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
-import { argValue, errText, first, fmt, isMain, isObj, logErr, now, readPayload, readStdin, type Obj } from '../agentarium/util.ts'
+import { argValue, first, fmt, isMain, now, readStdin, type Obj } from '../agentarium/util.ts'
 import { money2, period, write } from './common.ts'
+import { hook } from './mods.ts'
 
 const KEEP_MS = 24 * 3_600_000
 const KEEP_FILES = 30
@@ -143,30 +144,29 @@ function savedUsd(adapter: PlatformAdapter, payload: Obj, tokens: number): numbe
   return Math.round(tokens * (oneHour ? r.cache_write_1h : r.cache_write_5m)) / 1e6
 }
 
-function hook(source: string): void {
-  if (PolicyEngine.mode('AGENTARIUM_COLANDER', 'on', ['on', 'off']) === 'off') return
-  const payload = readPayload()
-  const adapter = getAdapter(source)
+/** Post-tool on a successful shell call: hand the model the strained output; the full output is kept for a day. */
+const strain: HookHandler = (input, ctx) => {
+  if (ctx.setting('AGENTARIUM_COLANDER') === 'off') return
+  const { adapter, payload } = { adapter: ctx.adapter, payload: input.payload }
   if (!adapter.supports(Capability.TOOL_OUTPUT_INTERCEPTION)) return
-  const call = adapter.toolCall(payload)
-  if (call?.kind !== TOOL_SHELL) return
-  if (isObj(payload.tool_input) && payload.tool_input.run_in_background === true) return
+  const call = input.tool
+  if (call?.kind !== TOOL_SHELL || input.toolInput.run_in_background === true) return
   const prog = colander.program(call.command, extra())
   if (!prog) return
   const got = adapter.toolOutput(payload)
   if (!got || got.stdout.length + got.stderr.length < colander.MIN_CHARS) return
   const s = squeeze(got)
-  if (!s || adapter.replaceOutput(payload, s.out) === null) return
+  if (!s || adapter.replaceOutput(payload, s.out) === null) return       // the platform can't rewrite a result
   const logPath = save(s.full, prog)
-  const out = adapter.replaceOutput(payload, withFooter(s, logPath))!
   // counted against what the model would have read: Claude Code cuts a long result down itself
   const raw = Math.ceil(Math.min(s.totals.rawChars, adapter.shellResultLimit() ?? Infinity) / 4)
   const kept = Math.min(raw, Math.ceil(s.totals.keptChars / 4))
-  PolicyEngine.log(defaultDbPath(), 'colander_events', { session_id: adapter.sessionId(payload), source: adapter.name,
-    tool: call.name, program: prog, raw_tokens: raw, kept_tokens: kept, saved_usd: savedUsd(adapter, payload, raw - kept),
-    action: 'strained' })
-  process.stdout.write(JSON.stringify(out) + '\n')
+  ctx.record('colander_events', { tool: call.name, program: prog, raw_tokens: raw, kept_tokens: kept,
+    saved_usd: savedUsd(adapter, payload, raw - kept), action: 'strained' })
+  return { action: 'replace', output: withFooter(s, logPath) }
 }
+
+export const hooks = { strain }
 
 function strainCmd(args: string[]): number {
   const cmd = argValue(args, '--command')
@@ -233,16 +233,11 @@ function report(args: string[]): number {
   return 0
 }
 
-export function main(args: string[]): number {
+export async function main(args: string[]): Promise<number> {
   const [cmd = 'claude-code'] = args
   if (cmd === 'strain') return strainCmd(args.slice(1))
   if (cmd === 'report') return report(args.slice(1))
-  try {
-    hook(cmd)
-  } catch (e) {
-    logErr(defaultDbPath(), `colander ${cmd}\n${errText(e)}`)
-  }
-  return 0
+  return hook('colander', 'strain', cmd, { hooks })
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

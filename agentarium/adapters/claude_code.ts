@@ -7,9 +7,10 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import type { HookEvent } from '../core/types.ts'
 import {
   addUsage, prompt, TOOL_CODE_EDIT, TOOL_OTHER, TOOL_READ, TOOL_SHELL, TOOL_SKILL, toolCall, tokenUsage,
-  type SessionEvidence, type ToolCall, type TokenUsage,
+  type SessionEvidence, type ToolCall, type ToolKind, type TokenUsage,
 } from '../engine/evidence.ts'
 import { PlatformAdapter, type LifecycleEvent, type ToolOutput } from '../platform/adapter.ts'
 import { BILLING_ANTHROPIC_TOKENS, Capability, NATIVE, NONE, PARTIAL, support } from '../platform/capabilities.ts'
@@ -17,6 +18,11 @@ import { first, frontmatterDescription, int, isObj, walkStrings, type Obj } from
 import { findFiles, isDir, isFile } from './fsutil.ts'
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+const TOOL_NAMES: Partial<Record<ToolKind, string[]>> = { [TOOL_READ]: ['Read'], [TOOL_SHELL]: ['Bash'], [TOOL_CODE_EDIT]: [...EDIT_TOOLS],
+  [TOOL_SKILL]: ['Skill'] }
+// Events where hookSpecificOutput.additionalContext reaches the model.
+const CONTEXT_EVENTS: Partial<Record<HookEvent, string>> = { prompt: 'UserPromptSubmit', session_start: 'SessionStart',
+  tool_call: 'PreToolUse', tool_result: 'PostToolUse' }
 const CMD_RE = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/
 const LISTING_RE = /^- ([A-Za-z0-9_.:-]+): (.{12,})$/gm
 
@@ -60,6 +66,14 @@ export class ClaudeCodeAdapter extends PlatformAdapter {
     [Capability.TOOL_EVENTS]: support(NATIVE, 'not needed: the transcript has every tool call'),
     [Capability.BILLING_INFO]: support(PARTIAL, 'tokens only; prices come from a price table'),
     [Capability.AVAILABLE_MODELS]: support(NONE, ''),
+  }
+  override nativeEvents: Partial<Record<HookEvent, string>> = {
+    session_start: 'SessionStart', prompt: 'UserPromptSubmit', tool_call: 'PreToolUse', tool_result: 'PostToolUse',
+    subagent_end: 'SubagentStop', compact: 'PreCompact', notification: 'Notification', turn_end: 'Stop', session_end: 'SessionEnd',
+  }
+
+  override toolNames(kind: ToolKind): string[] {
+    return TOOL_NAMES[kind] ?? []
   }
 
   override lifecycle(payload: Obj, mode: string): LifecycleEvent {
@@ -201,8 +215,15 @@ export class ClaudeCodeAdapter extends PlatformAdapter {
     return { continue: false, stopReason: reason, systemMessage: reason }
   }
 
-  override addContext(text: string): Obj {
-    return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }
+  override addContext(text: string, event: HookEvent = 'prompt'): Obj | null {
+    const name = CONTEXT_EVENTS[event]
+    return name ? { hookSpecificOutput: { hookEventName: name, additionalContext: text } } : null
+  }
+
+  /** OSC 9 (iTerm2, Windows Terminal, kitty, WezTerm, Ghostty) and OSC 777 (rxvt, foot), passed to the terminal. */
+  override terminalNotice(text: string): Obj {
+    const clean = text.replace(/[\u0000-\u001f\u007f]/g, ' ')
+    return { terminalSequence: `\u001b]9;${clean}\u0007\u001b]777;notify;agentarium;${clean.replaceAll(';', ',')}\u0007` }
   }
 
   /** The replacement must match the tool's own output shape or Claude Code ignores it, so every other field

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
-import { assistant, ROOT, runScript, SCRIPTS, useTemp, user, withEnv, writeTranscript, type Env } from './helpers.ts'
+import { assistant, ROOT, runScript, SCRIPTS, useTemp, user, withEnv, writeTranscript, type Env, subscribed } from './helpers.ts'
 
 import * as report from '../scripts/report.ts'
 import * as statusline from '../scripts/statusline.ts'
@@ -651,16 +651,16 @@ describe('spend report', () => {
 })
 
 describe('wiring', () => {
-  test('the hooks and the skill are wired', () => {
+  test('the hooks and the skill are wired', async () => {
     const cc = readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')
     const cp = JSON.parse(readFileSync(join(ROOT, 'copilot-hooks.json'), 'utf8'))
     const hooks = JSON.parse(cc).hooks
-    assert.equal(hooks.PreToolUse[0].matcher, 'Read|Bash')
-    assert.ok(cc.includes('diet.ts'))
-    // prompt-time helpers run through the controller (one process, one decision per prompt)
+    // every event runs the controller (one process, one decision); diet is one of its tool_call steps
+    assert.ok(hooks.PreToolUse.some((g: any) => g.hooks.some((h: any) => h.command.endsWith('controller.ts tool_call claude-code'))))
+    assert.ok(await subscribed('diet', 'tool_call', 'claude-code', 'guard') && await subscribed('diet', 'tool_call', 'copilot', 'guard'))
     assert.ok(hooks.UserPromptSubmit.some((g: any) => g.hooks.some((h: any) => h.command.includes('controller.ts prompt'))))
-    assert.ok(readFileSync(join(ROOT, 'scripts', 'controller.ts'), 'utf8').includes("import('./budget.ts')"))
-    assert.ok(cp.hooks.preToolUse[0].bash.includes('diet.ts copilot'))
+    assert.ok(await subscribed('budget', 'prompt', 'claude-code'))
+    assert.ok(cp.hooks.preToolUse[0].bash.includes('controller.ts tool_call copilot'))
     assert.ok(readFileSync(join(ROOT, 'skills', 'spend-report', 'SKILL.md'), 'utf8').length)
   })
 })

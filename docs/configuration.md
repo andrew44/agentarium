@@ -211,6 +211,18 @@ Score thresholds go in `~/.agentarium/router.json` as `"thresholds": {"MEDIUM": 
 | `TOKENOMICS_HOME`, `TOKENOMICS_DB` | `~/.tokenomics`, `spendlens.db` in it | Where `agentarium import` looks for a tokenomics install (from the shell or Claude Code's `settings.json` `"env"`). `--from` wins. |
 | `AGENTARIUM_HOME` | `~/.agentarium` | The data folder: the database (unless `AGENTARIUM_DB` says otherwise) and the status line, router, plan, provider and profile settings (`config.json`). |
 
+### Runtime and install
+
+| Setting | Default | What it does |
+|---|---|---|
+| `AGENTARIUM_COMPILE_CACHE` | `on` | Hooks start through `scripts/launch.mjs`, which keeps each TypeScript file's compiled JavaScript in `~/.agentarium/cache/js` and reuses it until the file changes: a hook skips Node's type stripper (about 60 to 80 ms a run). `off` lets Node.js strip the types on every run. |
+| `AGENTARIUM_DEBUG` | off | `1` writes what each hook did to stderr (every mod's notes, warnings and errors), which the assistants keep out of the conversation (Claude Code shows it with `claude --debug`). Errors always go to `till.db.err` either way. |
+| `AGENTARIUM_REPO` | `andrew44/agentarium` | The GitHub repository `install.sh`, `install.ps1`, `agentarium setup` and `agentarium update` fetch, e.g. your team's fork. |
+| `AGENTARIUM_REF` | `main` | The branch, tag or commit they fetch (`v0.0.1`). Setup adds Claude Code's marketplace at the same ref. |
+| `AGENTARIUM_ROOT` | (not a setting) | The placeholder in `vscode-hooks.json` that `agentarium vscode` replaces with the folder agentarium is installed in, when it writes a workspace's `.github/hooks/agentarium.json`. |
+
+Every value is checked: `agentarium doctor` (and `agentarium mods check`) names a setting with a value it doesn't take (`AGENTARIUM_DIET=blok`) and a name nothing reads (`AGENTARIUM_DEIT`, with the setting it probably meant), and says what is used instead.
+
 ---
 
 ## Currency

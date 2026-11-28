@@ -21,12 +21,13 @@
  */
 import { copilotAllowance, copilotUsage, FORECAST_STEPS, premiumOutlook, type Premium } from './statusline.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
+import { native, type HookHandler } from '../agentarium/core/index.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import * as events from '../agentarium/engine/events.ts'
 import type { PlatformAdapter } from '../agentarium/platform/adapter.ts'
 import { BILLING_COPILOT_PREMIUM_REQUESTS, Capability } from '../agentarium/platform/capabilities.ts'
-import { getAdapter } from '../agentarium/platform/registry.ts'
-import { errText, first, isMain, logErr, readPayload, sha1, type Obj } from '../agentarium/util.ts'
+import { first, isMain, sha1, type Obj } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
 const mode = () => (process.env.AGENTARIUM_PREMIUM ?? 'block').trim().toLowerCase()
 
@@ -79,15 +80,13 @@ export function decide(payload: Obj, adapter: PlatformAdapter, dbPath = defaultD
   return adapter.blockPrompt(reason(p))
 }
 
+/** Prompt: past the month's premium requests, pause (where the platform honours a pause) or say so. */
+export const hooks: Record<string, HookHandler> = {
+  prompt: (input, ctx) => native(decide(input.payload, ctx.adapter, ctx.dbPath)),
+}
+
 export async function main(argv: string[]): Promise<number> {
-  try {
-    const adapter = getAdapter(argv[0] ?? 'copilot')
-    const out = decide(readPayload(), adapter)
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
-  } catch (e) {
-    logErr(defaultDbPath(), `premium\n${errText(e)}`)
-  }
-  return 0
+  return hook('premium', 'prompt', argv[0] ?? 'copilot', { hooks })
 }
 
 if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

@@ -46,6 +46,8 @@
  *   agentarium receipt [...]      what the AI work on this branch cost (--trailer for a commit, --markdown for a PR)
  *   agentarium dry-run [...]      what a skill, plugin or MCP server will cost before you install it
  *   agentarium rate-my-prompt "prompt"  a prompt scored out of 10 for what it will cost (--last; alias: judge)
+ *   agentarium mods [check]       every helper that runs as a hook: its events and platforms; check validates
+ *                                 the catalogue and the AGENTARIUM_* settings in effect (typos included)
  *   (a hyphenated name also works as one word, the way its setting spells it: bangforbuck, coldsnap ...)
  *
  * Signature features: value-meter (bang-for-buck), agent-forensics (sherlock), quality-gate (taste-test).
@@ -76,11 +78,13 @@ import { basename, delimiter, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { defaultDbPath } from '../agentarium/config.ts'
+import { checkSettings } from '../agentarium/core/index.ts'
 import { versionNumber } from '../agentarium/engine/backup.ts'
 import { VERSION } from '../agentarium/index.ts'
 import { configFile, FILLED, PROFILES, resolve as resolveProfile } from '../agentarium/profile.ts'
 import * as statusline from './statusline.ts'
 import * as controller from './controller.ts'
+import { declaredSettings } from './mods.ts'
 import * as importer from './import.ts'
 
 const HERE = import.meta.dirname
@@ -163,14 +167,15 @@ function exec(cmd: string[], quiet = true): { ok: boolean, stdout: string } | nu
 /** Run a command; true on success. */
 const run = (cmd: string[], quiet = true): boolean => exec(cmd, quiet)?.ok ?? false
 
+/** Run a helper through the launcher, so its compiled JavaScript is reused (scripts/launch.mjs). */
 function script(name: string, ...args: string[]): number {
-  const p = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, name), ...args], { stdio: ['ignore', 'inherit', 'inherit'] })
+  const p = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, 'launch.mjs'), name, ...args], { stdio: ['ignore', 'inherit', 'inherit'] })
   return p.status ?? 1
 }
 
 /** script(), with stdin passed through, for a helper that reads what is piped into it (`colander strain`). */
 function piped(name: string, ...args: string[]): number {
-  const p = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, name), ...args], { stdio: 'inherit' })
+  const p = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, 'launch.mjs'), name, ...args], { stdio: 'inherit' })
   return p.status ?? 1
 }
 
@@ -823,11 +828,14 @@ function overview(): number {
   if (statusline.tokenomicsPluginOn()) say('  tokenomics   still installed, so every prompt is checked twice: claude plugin uninstall tokenomics@tokenomics')
   else if (importer.found() && !importer.imported()) say(`  tokenomics   its history is in ${importer.tokenomicsHome()}: agentarium import brings it over`)
   for (const line of controller.latencyLines(controller.latency(db))) say(line)
+  const problems = checkSettings(declaredSettings())
+  if (!problems.length) say('  settings     every AGENTARIUM_* setting in effect is valid')
+  for (const p of problems) say(`  settings     ${p.env}=${p.value}: ${p.problem}; using ${p.using}`)
   say('')
   say('Commands: dashboard [--demo] · report · bang-for-buck · waistline · sherlock · taste-test · haggle · spring-clean · groundhog')
   say('          split-the-bill · bazaar · blinkers · crystal-ball · deadwood · pack-light · ballast · waffle')
   say('          cold-snap · parrot · all-you-can-eat · fishingrod · cache-buster · too-many-cooks · diet sizes · colander')
-  say('          receipt · dry-run · rate-my-prompt (judge)')
+  say('          receipt · dry-run · rate-my-prompt (judge) · mods [check]')
   say('          statusline · router (on · off · status · learn · eval) · profile · audit · doggybag · vscode')
   say('          update · uninstall · setup · import')
   return 0
@@ -862,6 +870,7 @@ const TOOLS: Record<string, [string, string[], string[]]> = {
   receipt: ['receipt.ts', [], []],
   'dry-run': ['dryrun.ts', [], []],
   'rate-my-prompt': ['ratemyprompt.ts', [], []],
+  mods: ['mods.ts', ['check'], []],
   judge: ['ratemyprompt.ts', [], []],
   // the signature features, by what they do
   'value-meter': ['bangforbuck.ts', ['report', 'session', 'mark', 'ingest'], ['report']],

@@ -8,7 +8,7 @@
  * Streamed assistant messages repeat their id with one content block per record, and usage is
  * repeated on each: tool calls are taken from every record, usage once per message id (last wins).
  */
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs'
 
 import { int, isObj, parseTs, sha1, type Obj } from '../util.ts'
 import { tokenUsage, type TokenUsage } from './evidence.ts'
@@ -120,10 +120,31 @@ export function readText(path: string, opts: { from?: number, tail?: number } = 
   }
 }
 
-/** Parse a transcript (or part of it: `from` a byte offset, or only the last `tail` bytes). */
+const parsed = new Map<string, Trace>()
+const KEEP_PARSED = 4
+
+/** Parse a transcript (or part of it: `from` a byte offset, or only the last `tail` bytes).
+ *  One hook run asks several guards about the same call, and each used to parse the same transcript tail;
+ *  the result is kept for this process until the file changes. The trace is shared: read it, don't change it. */
 export function parse(path: string, opts: { from?: number, tail?: number, config?: Obj } = {}): Trace {
+  let key: string | null = null
+  if (!opts.config) {
+    try {
+      const st = statSync(path)
+      key = `${path}\0${opts.from ?? ''}\0${opts.tail ?? ''}\0${st.size}\0${st.mtimeMs}`
+      const hit = parsed.get(key)
+      if (hit) return hit
+    } catch {
+      key = null                                  // readText reports the missing file
+    }
+  }
   const [text, size] = readText(path, opts)
-  return parseText(text, path, size, opts.config)
+  const t = parseText(text, path, size, opts.config)
+  if (key) {
+    parsed.set(key, t)
+    if (parsed.size > KEEP_PARSED) parsed.delete(parsed.keys().next().value!)
+  }
+  return t
 }
 
 export function parseText(text: string, path = '', size = text.length, config?: Obj): Trace {

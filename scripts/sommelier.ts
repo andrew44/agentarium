@@ -111,6 +111,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 import { defaultDbPath } from '../agentarium/config.ts'
+import { native, type HookHandler } from '../agentarium/core/index.ts'
 import * as budget from '../agentarium/engine/budget.ts'
 import * as currency from '../agentarium/engine/currency.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
@@ -122,6 +123,7 @@ import { withDb, type Db } from '../agentarium/engine/db.ts'
 import * as outcome from '../agentarium/services/outcome.ts'
 import * as telemetry from '../agentarium/services/telemetry.ts'
 import { argValue, errText, isMain, isObj, logErr, now, readStdin, sha1, type Obj } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
 const env = (name: string, fallback = '') => process.env[name] ?? fallback
 const mode = () => env('AGENTARIUM_SOMMELIER', 'route').trim().toLowerCase()
@@ -1629,15 +1631,21 @@ export async function main(args: string[]): Promise<number> {
     process.on('SIGINT', () => process.exit(0))
     return 0
   }
-  try {                                                      // hook mode
-    const raw = readStdin()
-    const d = raw.trim() ? JSON.parse(raw) : {}
-    const out = handle(isObj(d) ? d : {})
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
-  } catch (e) {
-    logErr(defaultDbPath(), `sommelier hook\n${errText(e)}`)
-  }
-  return 0
+  return hook('sommelier', 'prompt', 'claude-code', { hooks, api })       // hook mode
 }
+
+// ------------------------------------------------------------------ the mod -----------------
+
+/** The mod's handlers: route the prompt, restart the proxy at session start, learn at session end. */
+export const hooks: Record<string, HookHandler> = {
+  prompt: (input) => native(handle(input.payload)),
+  ensure: () => ensure(),
+  learn: async (_input, ctx) => {
+    await learn(ctx.dbPath, { days: 60 })
+  },
+}
+
+/** What sommelier offers other mods: its complexity scorer (haggle prices tasks with it). */
+export const api = { score }
 
 if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

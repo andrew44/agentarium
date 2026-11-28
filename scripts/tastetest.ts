@@ -30,7 +30,6 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-import { findTranscript } from './coach.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
 import * as currency from '../agentarium/engine/currency.ts'
 import { withDb } from '../agentarium/engine/db.ts'
@@ -38,6 +37,7 @@ import { classifyCommand, passed } from '../agentarium/engine/outcomes.ts'
 import * as store from '../agentarium/engine/store.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { argValue, isMain, now, type Obj } from '../agentarium/util.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 
 export type Check = { command: string, exit: number | null, passed: number | null, failed: number | null, score: number, seconds: number }
 export type Side = {

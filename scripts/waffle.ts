@@ -18,11 +18,11 @@
  *   waffle.ts --days 7 [--projects DIR] [--json]              every session in the period
  *   add --currency USD to either. Read-only.
  */
-import { findTranscript } from './coach.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { analyse, DEFAULT_LONG, merge, type Verbosity } from '../agentarium/engine/verbosity.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
 import { argValue, isMain, type Obj } from '../agentarium/util.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 import { numArg, recentTranscripts, useCurrency, write } from './common.ts'
 
 const LABELS: Record<string, string> = { long_reply: 'Long replies', recap: 'Recaps', full_rewrite: 'Whole-file rewrites' }

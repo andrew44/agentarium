@@ -5,7 +5,8 @@
  * the engine's platform-neutral evidence (agentarium/engine/evidence.ts) and declare what the
  * platform can do. They must not score, classify or price anything themselves.
  */
-import { prompt, sessionEvidence, type SessionEvidence, type ToolCall } from '../engine/evidence.ts'
+import type { HookEvent } from '../core/types.ts'
+import { prompt, sessionEvidence, type SessionEvidence, type ToolCall, type ToolKind } from '../engine/evidence.ts'
 import { anonSessionId, first, isObj, type Obj } from '../util.ts'
 import { ALL_CAPABILITIES, available, BILLING_UNKNOWN, Capability, Level, NONE, support, type Support } from './capabilities.ts'
 
@@ -20,6 +21,9 @@ export class PlatformAdapter {
   name = 'generic'
   billingModel: string = BILLING_UNKNOWN
   capabilities: Partial<Record<Capability, Support>> = {}
+  /** The platform's own name for each shared hook event it has. An event missing here doesn't exist on the
+   *  platform: no mod is ever run for it there, and nothing pretends it happened. */
+  nativeEvents: Partial<Record<HookEvent, string>> = {}
 
   // ---- capability queries (used by the engine) --------------------------------------
   support(cap: Capability): Support {
@@ -32,6 +36,26 @@ export class PlatformAdapter {
 
   capabilityReport(): Record<string, { level: string, note: string }> {
     return Object.fromEntries(ALL_CAPABILITIES.map((c) => [c, { level: this.support(c).level, note: this.support(c).note }]))
+  }
+
+  // ---- events --------------------------------------------------------------------------
+  /** Does the platform have this hook event? */
+  hasEvent(event: HookEvent): boolean {
+    return event in this.nativeEvents
+  }
+
+  /** The shared event a payload is, from the event name it carries (null when it names none, or one
+   *  agentarium doesn't use). The name is matched without regard to case. */
+  hookEvent(payload: Obj): HookEvent | null {
+    const name = String(first(payload, ['hook_event_name', 'hookEventName'], '')).toLowerCase()
+    if (!name) return null
+    for (const [event, native] of Object.entries(this.nativeEvents)) if (native.toLowerCase() === name) return event as HookEvent
+    return null
+  }
+
+  /** The platform's own tool names for a normalised tool kind, for hook matchers (empty: not known). */
+  toolNames(_kind: ToolKind): string[] {
+    return []
   }
 
   // ---- translation (overridden per platform) ----------------------------------------
@@ -151,8 +175,14 @@ export class PlatformAdapter {
     return null
   }
 
-  /** Prompt hook output that adds a note for the model to read alongside the user's prompt. */
-  addContext(_text: string): Obj | null {
+  /** Hook output that adds a note for the model to read: alongside the user's prompt by default, or with
+   *  another event's output where the platform takes one there. */
+  addContext(_text: string, _event: HookEvent = 'prompt'): Obj | null {
+    return null
+  }
+
+  /** Hook output that raises a desktop or terminal notification (null: the platform can't). */
+  terminalNotice(_text: string): Obj | null {
     return null
   }
 
@@ -176,5 +206,10 @@ export class GenericAdapter extends PlatformAdapter {
     super()
     this.name = name
     this.capabilities = { [Capability.HOOKS]: support(Level.PARTIAL, 'unknown platform') }
+  }
+
+  /** An unknown platform's events aren't known: whichever hook it ran is taken at its word. */
+  override hasEvent(_event: HookEvent): boolean {
+    return true
   }
 }

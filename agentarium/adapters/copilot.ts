@@ -25,6 +25,7 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import type { HookEvent } from '../core/types.ts'
 import { TOOL_CODE_EDIT, TOOL_OTHER, TOOL_READ, TOOL_SHELL, TOOL_SKILL, toolCall, type ToolCall } from '../engine/evidence.ts'
 import { PlatformAdapter, type LifecycleEvent, type ToolOutput } from '../platform/adapter.ts'
 import { BILLING_COPILOT_PREMIUM_REQUESTS, Capability, NATIVE, NONE, PARTIAL, support } from '../platform/capabilities.ts'
@@ -95,6 +96,10 @@ export class CopilotAdapter extends PlatformAdapter {
     [Capability.TOOL_OUTPUT_INTERCEPTION]: support(PARTIAL, 'postToolUse modifiedResult replaces a successful result ' +
       '(documented for command hooks, not yet confirmed on a real install); preToolUse can deny a call'),
     [Capability.AVAILABLE_MODELS]: support(NONE, ''),
+  }
+  override nativeEvents: Partial<Record<HookEvent, string>> = {
+    session_start: 'sessionStart', prompt: 'userPromptSubmitted', tool_call: 'preToolUse', tool_result: 'postToolUse',
+    session_end: 'sessionEnd',
   }
 
   override toolCall(payload: Obj): ToolCall | null {

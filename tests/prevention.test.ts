@@ -548,7 +548,7 @@ describe('controller latency in agentarium doctor', () => {
     await s.run(async () => {
       await controller.decide(JSON.stringify({ session_id: 'x', prompt: 'hello' }))
       assert.deepEqual(controller.latency(s.dbPath), [])
-      assert.deepEqual(controller.latencyLines([]), ['  prompt time  nothing recorded yet (the controller times each prompt)'])
+      assert.deepEqual(controller.latencyLines([]), ['  hook time    nothing recorded yet (the controller times each hook run)'])
     })
   })
 })
@@ -562,7 +562,7 @@ describe('the controller on Copilot', () => {
     assert.equal(cp.length, 1)
     assert.ok(cp[0].bash.endsWith('controller.ts prompt copilot') && cp[0].powershell.includes('controller.ts prompt copilot'))
     assert.deepEqual(controller.stepsFor('copilot').map((s) => s.name), ['till', 'premium', 'doggybag', 'blinkers'])
-    assert.equal(controller.stepsFor('claude-code'), controller.STEPS)
+    assert.deepEqual(controller.stepsFor('claude-code'), controller.STEPS)
     const s = sandbox(c)
     const d = await s.run(() => controller.decide(prompt('cp1', 'add a retry to the uploader'), 'copilot'))
     assert.deepEqual(d.ran, ['till', 'premium', 'doggybag', 'blinkers'])

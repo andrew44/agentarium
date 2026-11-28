@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
-import { assistant, ROOT, runScript, useTemp, user, writeTranscript, type TempEnv } from './helpers.ts'
+import { assistant, ROOT, runScript, useTemp, user, writeTranscript, type TempEnv, hookCommands, subscribed } from './helpers.ts'
 
 function runOk(t: TempEnv, mode: string, source: string, payload: unknown, env = {}) {
   const p = t.hook(mode, source, payload, env)
@@ -87,19 +87,21 @@ describe('the data folder', () => {
 })
 
 describe('hook config', () => {
-  test('hook files use known modes', () => {
-    const modes = new Set(['prompt', 'tool', 'finalize'])
-    const cc = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'))
-    const cp = JSON.parse(readFileSync(join(ROOT, 'copilot-hooks.json'), 'utf8'))
-    const cmds: string[] = Object.values(cc.hooks).flatMap((arms: any) => arms.flatMap((g: any) => g.hooks.map((h: any) => h.command)))
-    cmds.push(...Object.values(cp.hooks).flatMap((arms: any) => arms.map((h: any) => h.bash)))
-    const till = cmds.filter((c) => c.includes('till.ts'))
-    assert.ok(till.length)
-    for (const c of till) {
-      const parts = c.replaceAll('"', '').split(/\s+/)
-      const i = parts.findIndex((x) => x.endsWith('till.ts'))
-      assert.ok(modes.has(parts[i + 1]), c)
+  test('hook files run the controller with a real event, and till is wired where it records', async () => {
+    const { HOOK_EVENTS } = await import('../agentarium/core/index.ts')
+    for (const file of ['hooks/hooks.json', 'copilot-hooks.json', 'vscode-hooks.json'] as const) {
+      for (const c of hookCommands(file)) {
+        const [script, event] = c.replaceAll('"', '').split(/\s+/)
+        if (script === 'controller.ts') assert.ok((HOOK_EVENTS as readonly string[]).includes(event), c)
+      }
     }
-    assert.ok(till.some((c) => c.includes(' tool copilot')), 'copilot postToolUse not wired')
+    assert.ok(await subscribed('till', 'tool_result', 'copilot', 'tool'), 'copilot postToolUse not wired')
+    assert.ok(await subscribed('till', 'session_end', 'copilot', 'finalize') && await subscribed('till', 'turn_end', 'claude-code', 'finalize'))
+    assert.ok(!(await subscribed('till', 'tool_result', 'claude-code')), 'Claude Code reads its transcript instead')
+  })
+
+  test('the hook files are what the catalogue generates', () => {
+    const p = runScript('build.ts', ['hooks', '--check'])
+    assert.equal(p.status, 0, p.stdout + p.stderr)
   })
 })

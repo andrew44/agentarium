@@ -19,6 +19,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import type { HookEvent } from '../core/types.ts'
 import { TOOL_CODE_EDIT, toolCall, type ToolCall } from '../engine/evidence.ts'
 import type { LifecycleEvent, ToolOutput } from '../platform/adapter.ts'
 import { Capability, NATIVE, NONE, PARTIAL, support } from '../platform/capabilities.ts'
@@ -46,6 +47,10 @@ export class VSCodeAdapter extends CopilotAdapter {
     [Capability.PROMPT_DECISION]: support(PARTIAL, '{"continue": false} on UserPromptSubmit stops the prompt (preview)'),
     [Capability.TOOL_OUTPUT_INTERCEPTION]: support(PARTIAL, 'PostToolUse sees results, cannot rewrite them; PreToolUse can deny or ask'),
     [Capability.AVAILABLE_MODELS]: support(NONE, ''),
+  }
+  override nativeEvents: Partial<Record<HookEvent, string>> = {
+    session_start: 'SessionStart', prompt: 'UserPromptSubmit', tool_call: 'PreToolUse', tool_result: 'PostToolUse',
+    subagent_end: 'SubagentStop', compact: 'PreCompact', turn_end: 'Stop',
   }
 
   override lifecycle(payload: Obj, mode: string): LifecycleEvent {
@@ -117,8 +122,9 @@ export class VSCodeAdapter extends CopilotAdapter {
     return { continue: false, stopReason: reason, systemMessage: reason }
   }
 
-  override addContext(text: string): Obj {
-    return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }
+  override addContext(text: string, event: HookEvent = 'prompt'): Obj | null {
+    const name = event === 'prompt' ? 'UserPromptSubmit' : event === 'session_start' ? 'SessionStart' : null
+    return name ? { hookSpecificOutput: { hookEventName: name, additionalContext: text } } : null
   }
 
   /** VS Code's hooks page documents only additionalContext for PostToolUse, not Copilot CLI's modifiedResult. */
