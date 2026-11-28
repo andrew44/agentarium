@@ -1262,7 +1262,9 @@ export function renderOutlook(o: Outlook | null, info: Info, style: Style): stri
     }
   }
 
-  if (o.at_risk >= 0.005) {
+  // a "reply within" tip already says what is at risk, so the risk isn't said twice (the band does the same)
+  const warmTip = o.tip?.kind === 'warm' && info.remaining !== null && info.remaining > 0
+  if (o.at_risk >= 0.005 && !warmTip) {
     parts.push(o.cold ? fig(`+${m(o.at_risk)}`, 'red') + style.paint(' cache cold · next prompt', 'red')
       : fig(m(o.at_risk)) + dim(' at risk if the cache goes cold'))
   }
@@ -1333,17 +1335,46 @@ function discoverSession(): string | null {
   return best
 }
 
-function demo(args: string[]): number {
+/** --demo: both rows as they look through a session, one scenario each (every kind of tip, a tight
+ *  budget, haggle's price, a cold cache, Copilot's allowance). Fixed figures: nothing is read. */
+export function demo(args: string[]): number {
   const cfg = loadCfg()
   const style = makeStyle(cfg, {}, args)
-  const lines = [`theme: ${style.theme}`, '']
-  const cases: [number, number, number, number][] = [[8, 290, 12_300, 0.04], [52, 200, 480_000, 0.42],
-    [76, 120, 2_100_000, 1.37], [84, 70, 5_400_000, 3.9], [92, 12, 8_500_000, 6.21], [97, 0, 12_800_000, 14.8]]
-  const [, symbol, rate] = currency(cfg)
-  for (const [pct, rem, total, usd] of cases) {
-    lines.push(render({ model: 'Sonnet 5.5', total, cost: usd * rate, symbol, estimated: false, pct, ttl: 300, remaining: rem }, style, cfg))
+  const [, symbol] = currency(cfg)
+  const usd = (v: number) => v                // the figures are already in the display currency
+  const budget = (kind: Budget['kind'], limit: number, spent: number, stepsLeft: number | null): Budget =>
+    ({ kind, limit: usd(limit), spent: usd(spent), left: usd(limit - spent), steps_left: stepsLeft })
+  const look = (o: Partial<Outlook>): Outlook =>
+    ({ step: 0, forecast: 0, steps: FORECAST_STEPS, at_risk: 0, cold: false, budget: null, tip: null, saved: 0, ...o })
+  type Scene = [label: string, pct: number, rem: number | null, total: number, cost: number, o: Outlook | null, model?: string]
+  const scenes: Scene[] = [
+    ['a fresh session', 8, 290, 12_300, 0.04, look({ forecast: usd(0.09) })],
+    ['mid-task, the cache cooling', 52, 120, 480_000, 0.42, look({ forecast: usd(0.65), at_risk: usd(0.31),
+      budget: budget('daily', 5, 1.8, 46), saved: usd(0.41),
+      tip: { kind: 'warm', action: 'reply before the cache goes cold', saves: usd(0.31), why: '' } })],
+    ['the budget running out', 76, 210, 2_100_000, 1.37, look({ forecast: usd(1.12), at_risk: usd(0.58),
+      budget: budget('daily', 5, 4.71, 4), saved: usd(0.83),
+      tip: { kind: 'model', action: '/model sonnet', saves: usd(0.62), why: '' } })],
+    ['a task held to its price', 61, 260, 1_400_000, 1.2, look({ forecast: usd(0.94), at_risk: usd(0.44),
+      budget: budget('task', 2, 1.2, 8) })],
+    ['time to wrap up', 92, 140, 8_500_000, 6.21, look({ forecast: usd(2.4), at_risk: usd(0.71),
+      tip: { kind: 'compact', action: '/compact', saves: usd(0.83), why: '' } })],
+    ['back from a break: the cache went cold', 64, 0, 3_900_000, 2.9, look({ forecast: usd(1.3), at_risk: usd(0.71), cold: true,
+      tip: { kind: 'clear', action: '/clear', saves: usd(0.92), why: '' } })],
+  ]
+  const label = (s: string) => style.paint(style.ascii ? `# ${s}` : `  ${s}`, 'dim')
+  const lines = [style.paint(`agentarium status line · theme ${style.theme}`, 'dim'), '']
+  for (const [what, pct, rem, total, cost, o, model] of scenes) {
+    const info: Info = { model: model ?? 'Opus 5.5', total, cost: usd(cost), symbol, estimated: false, pct, ttl: 300, remaining: rem }
+    lines.push(label(what), render(info, style, cfg))
+    const row = renderOutlook(o, info, style)
+    if (row) lines.push(row)
+    lines.push('')
   }
-  lines.push(render({ model: 'gpt-5', total: 0, cost: 0, symbol, estimated: true, pct: 0, ttl: 300, remaining: null }, style, cfg))
+  const premium = premiumOutlook(212, { monthly: 300, multiplier: 1 }, new Date(Date.UTC(2026, 10, 24, 12)))
+  lines.push(label('Copilot CLI: premium requests instead of money'),
+    render({ model: 'Copilot Fusion → claude-sonnet-4.6', total: 210_000, cost: usd(0.38), symbol, estimated: true, pct: 34, ttl: 300, remaining: 240 }, style, cfg),
+    renderPremium(premium, style))
   process.stdout.write(lines.join('\n') + '\n')
   return 0
 }

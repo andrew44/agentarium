@@ -217,13 +217,15 @@ export const register: Register = on => {
       const o = b.outlook
       if (!o) return null
       const coldNow = t.caption === 'cache cold'
-      const risk = o.at_risk && (coldNow
+      // a "reply within" tip already says what is at risk: the terminal's row leaves it out too
+      const action = tipAction(o, t)
+      const warmTip = o.tip?.kind === 'warm' && Boolean(action)
+      const risk = o.at_risk && !warmTip && (coldNow
         ? stat('risk', <Text weight="semibold" tabular color={THEME.red}>+{o.at_risk}</Text>, 'cache cold · next prompt', THEME.red)
         : stat('risk', <Text weight="semibold" tabular color={t.level === 'green' ? undefined : THEME[t.level ?? 'green']}>{o.at_risk}</Text>,
           'at risk if the cache goes cold', t.level === 'red' ? THEME.red : undefined))
       const bt = o.budget && budgetText(o)
       const tone = budgetLevel(o)
-      const action = tipAction(o, t)
       return (
         <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="lg" rowGap="sm" paddingX="sm">
           {stat('forecast', <Text weight="semibold" tabular>{o.forecast}</Text>, `next ${o.steps} steps · forecast`)}

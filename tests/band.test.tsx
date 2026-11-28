@@ -196,6 +196,8 @@ test('a keep-it-warm tip names the time left; once cold it is dropped', async ($
   seed(on, { line: { ...LINE, outlook: warm }, now: 1_000_000 })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /reply within 02:00/ })).toBeDefined()
+  // the tip already says what is at risk, so the risk stat steps aside (as on the terminal's row)
+  expect(await ui.find({ type: 'Text', text: /at risk if the cache goes cold/ })).toBeUndefined()
   await ui.unmount()
 })
 

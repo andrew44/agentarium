@@ -309,8 +309,10 @@ describe('the band outlook: prevention, not a receipt', () => {
       const row = statusline.renderOutlook(statusline.outlook(i, cfg, { daySpentUsd: 6.2 }), i, style)
       assert.match(row, /^↳ £\d+\.\d\d next 10 steps/)
       assert.ok(row.includes('£0.29 left today · ~'), row)
-      assert.ok(row.includes('at risk if the cache goes cold'), row)
       assert.ok(row.includes('→ reply within 01:40 saves ~£'), row)
+      assert.ok(!row.includes('at risk if the cache goes cold'), 'the tip says what is at risk: not twice')
+      const warm = info({ remaining: 280 })                 // not cooling yet: no tip, so the risk is shown
+      assert.ok(statusline.renderOutlook(statusline.outlook(warm, cfg), warm, style).includes('at risk if the cache goes cold'))
       const cold = info({ remaining: 0 })
       const coldRow = statusline.renderOutlook(statusline.outlook(cold, cfg, { daySpentUsd: 7 }), cold, style)
       assert.ok(coldRow.includes('cache cold · next prompt') && coldRow.includes('→ /clear saves'), coldRow)
