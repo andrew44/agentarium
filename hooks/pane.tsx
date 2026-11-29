@@ -23,7 +23,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Line, PaneTab } from '../types'
-import { bar, budgetLevel, budgetText, dot, health, mark, ring, THEME, timer, tipAction } from './lens'
+import { budgetLevel, budgetText, dot, health, mark, ring, THEME, timer, tipAction } from './lens'
 import type { Level, Timer } from './lens'
 
 const PANE = 'agentarium'
@@ -288,10 +288,7 @@ export function registerPane(on: On) {
           {card('tokens', 'tokens', figure(b.tokens ?? '', undefined, 'title'), muted('read and written'))}
         </Box>
         {card('context', level === 'red' ? 'context · compact soon' : level === 'yellow' ? 'context · filling up' : 'context window',
-          <Box flexDirection="row" alignItems="center" gap="sm">
-            {figure(`${pct}%`, colour(level))}
-            {pic(bar(pct, 120), `Context window ${pct}% full`, 120, 8)}
-          </Box>,
+          figure(`${pct}%`, colour(level)),
           <Progress label="Context window" value={pct} max={100} valueText={`${pct}% full`} color={THEME[level]} />)}
         {card('cache', t.caption,
           <Box flexDirection="row" alignItems="center" gap="sm">
