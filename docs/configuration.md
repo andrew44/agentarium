@@ -208,7 +208,6 @@ Score thresholds go in `~/.agentarium/router.json` as `"thresholds": {"MEDIUM": 
 | `AGENTARIUM_COPILOT_MULTIPLIER` | `1` | Premium requests one prompt costs on a Copilot model that `AGENTARIUM_COPILOT_MULTIPLIERS` doesn't name, or when the model isn't known. |
 | `AGENTARIUM_COPILOT_MULTIPLIERS` | none | Per-model multipliers, e.g. `claude-haiku-4.5=0.33,gpt-4.1=0,claude-opus=10`. A key matches any model id that contains it; the longest wins. Take the figures from GitHub's page for your plan. Under Copilot Fusion the key for the model it routed to applies. |
 | `AGENTARIUM_COPILOT_HOME` | `COPILOT_HOME`, else `~/.copilot` | Where Copilot CLI keeps `session-state/` and `config.json`, read for the session's model. |
-| `TOKENOMICS_HOME`, `TOKENOMICS_DB` | `~/.tokenomics`, `spendlens.db` in it | Where `agentarium import` looks for a tokenomics install (from the shell or Claude Code's `settings.json` `"env"`). `--from` wins. |
 | `AGENTARIUM_HOME` | `~/.agentarium` | The data folder: the database (unless `AGENTARIUM_DB` says otherwise) and the status line, router, plan, provider and profile settings (`config.json`). |
 
 ### Runtime and install

@@ -175,7 +175,6 @@ agentarium/
 ├── install.sh / install.ps1        one-line installers (download, then run scripts/cli.ts setup)
 ├── scripts/
 │   ├── cli.ts                      the `agentarium` command: setup, update, uninstall, dashboard, report, vscode
-│   ├── import.ts                   brings a tokenomics install's history and settings over (`agentarium import`)
 │   ├── run.sh                      finds Node.js 22.18+ on any OS, then starts launch.mjs (every hook and skill)
 │   ├── launch.mjs                  runs a script with each file's compiled JavaScript cached (the one JS file here)
 │   ├── controller.ts               the hook command for every event: runs the mods subscribed to it, one output

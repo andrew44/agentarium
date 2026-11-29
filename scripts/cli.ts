@@ -55,8 +55,6 @@
  *   agentarium update             fetch the latest version and refresh everything
  *   agentarium uninstall [--purge]  remove it all (--purge also deletes your recorded data)
  *   agentarium setup              (re)do the setup the installer does; idempotent
- *   agentarium import             bring a tokenomics install's history and settings over (--dry-run first;
- *                                 setup does it by itself the first time)
  *
  * Setup does, for each assistant it finds on this computer:
  *   Claude Code  -> adds the plugin, or updates it to the latest (skills + hooks + its row in the apps'
@@ -85,7 +83,6 @@ import { configFile, FILLED, PROFILES, resolve as resolveProfile } from '../agen
 import * as statusline from './statusline.ts'
 import * as controller from './controller.ts'
 import { declaredSettings } from './mods.ts'
-import * as importer from './import.ts'
 
 const HERE = import.meta.dirname
 const SELF = fileURLToPath(import.meta.url)
@@ -435,14 +432,7 @@ function setup(args: string[]): number {
       say(`  ✓ ${c}: status bar item updated to ${VERSION}`)
     }
   }
-  // agentarium was tokenomics until 0.0.1: an install of it comes over once (its own files untouched)
-  if (importer.found() && !importer.imported()) {
-    try {
-      for (const line of importer.summary(importer.bringOver())) say(`  ${line}`)
-    } catch (e) {
-      say(`  ! tokenomics: couldn't bring its history over (${e instanceof Error ? e.message : e}). Try again with: agentarium import`)
-    }
-  }
+
   rememberNode()
   const [path, newTerminal] = installLauncher()
   say(`  ✓ 'agentarium' command: ${path}`)
@@ -825,8 +815,6 @@ function overview(): number {
   for (const line of String(status.stdout ?? '').split('\n')) if (line.trim()) say(`  ${line}`)   // in line with the rows around it
   const db = defaultDbPath()
   say(`  data         ${existsSync(db) ? db : 'nothing recorded yet'}`)
-  if (statusline.tokenomicsPluginOn()) say('  tokenomics   still installed, so every prompt is checked twice: claude plugin uninstall tokenomics@tokenomics')
-  else if (importer.found() && !importer.imported()) say(`  tokenomics   its history is in ${importer.tokenomicsHome()}: agentarium import brings it over`)
   for (const line of controller.latencyLines(controller.latency(db))) say(line)
   const problems = checkSettings(declaredSettings())
   if (!problems.length) say('  settings     every AGENTARIUM_* setting in effect is valid')
@@ -837,7 +825,7 @@ function overview(): number {
   say('          cold-snap · parrot · all-you-can-eat · fishingrod · cache-buster · too-many-cooks · diet sizes · colander')
   say('          receipt · dry-run · rate-my-prompt (judge) · mods [check]')
   say('          statusline · router (on · off · status · learn · eval) · profile · audit · doggybag · vscode')
-  say('          update · uninstall · setup · import')
+  say('          update · uninstall · setup')
   return 0
 }
 
@@ -930,7 +918,6 @@ export async function main(argv: string[]): Promise<number> {
     return script('sommelier.ts', ...rest)
   }
   if (cmd === 'doggybag') return script('doggybag.ts', 'write', ...rest)
-  if (cmd === 'import') return script('import.ts', ...rest)
   if (cmd === 'audit') return script('audit.ts', ...rest)
   if (cmd === 'copilot') return copilotCmd(rest)
   if (cmd === 'vscode') return vscodeCmd(rest)

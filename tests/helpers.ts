@@ -1,7 +1,7 @@
 /**
  * Shared test helpers. Importing this first gives the whole test process a throwaway HOME,
  * AGENTARIUM_HOME and AGENTARIUM_DB, so no test ever touches the real ~/.agentarium, and drops any
- * TOKENOMICS_* settings (import.ts reads them), so a tokenomics install never leaks in either.
+ * AGENTARIUM_* setting from the environment it was started in.
  */
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,7 +14,7 @@ export const ROOT = join(import.meta.dirname, '..')
 export const SCRIPTS = join(ROOT, 'scripts')
 
 const sandbox = mkdtempSync(join(tmpdir(), 'agentarium-test-'))
-const ours = (k: string) => k.startsWith('AGENTARIUM_') || k.startsWith('TOKENOMICS_')
+const ours = (k: string) => k.startsWith('AGENTARIUM_')
 for (const k of Object.keys(process.env)) if (ours(k)) delete process.env[k]
 process.env.HOME = sandbox
 process.env.USERPROFILE = sandbox
