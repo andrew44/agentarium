@@ -23,14 +23,14 @@
  * Bypass for one command: append `# diet-ok`. Rules: agentarium/engine/diet.ts.
  * Always exits 0; a crash never blocks a tool call (errors go to <db>.err).
  */
-import { defaultDbPath, loadSettings } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
+import { defaultDbPath } from '../agentarium/config.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import * as diet from '../agentarium/engine/diet.ts'
 import { TOOL_SHELL } from '../agentarium/engine/evidence.ts'
-import * as events from '../agentarium/engine/events.ts'
-import { getAdapter } from '../agentarium/platform/registry.ts'
-import { errText, fmt, isMain, logErr, readPayload } from '../agentarium/util.ts'
+import { fmt, isMain } from '../agentarium/util.ts'
 import { write } from './common.ts'
+import { hook } from './mods.ts'
 
 const learning = () => (process.env.AGENTARIUM_DIET_LEARN ?? 'on').trim().toLowerCase() !== 'off'
 const RECENT = 2_000            // rows read to work out typical sizes
@@ -59,37 +59,29 @@ export function learned(dbPath: string, min = diet.LEARN_MIN_RUNS): Record<strin
   }
 }
 
-function guard(source: string): void {
-  const mode = (process.env.AGENTARIUM_DIET ?? 'block').trim().toLowerCase()
-  if (mode === 'off') return
-  const payload = readPayload()
-  const adapter = getAdapter(source)
-  const call = adapter.toolCall(payload)
-  if (call === null) return
-  const dbPath = loadSettings().dbPath
+/** Pre-tool: refuse (or, in warn mode, flag) a call that would flood the context. */
+const guard: HookHandler = (input, ctx) => {
+  const mode = ctx.setting('AGENTARIUM_DIET')
+  const call = input.tool
+  if (mode === 'off' || call === null) return
   const typical = call.kind === TOOL_SHELL && learning()
-    ? Object.fromEntries(Object.entries(learned(dbPath)).map(([k, v]) => [k, v.median])) : {}
-  const verdict = diet.check(call, payload.cwd ?? null, typical)
+    ? Object.fromEntries(Object.entries(learned(ctx.dbPath)).map(([k, v]) => [k, v.median])) : {}
+  const verdict = diet.check(call, input.cwd, typical)
   if (verdict === null) return
-  const action = mode === 'warn' ? 'warned' : 'denied'
-  const out = action === 'warned' ? adapter.notify(verdict.reason) : adapter.denyTool(verdict.reason)
-  events.log(dbPath, 'diet_events', { session_id: adapter.sessionId(payload), source: adapter.name,
-    tool: call.name, rule: verdict.rule, est_tokens: verdict.estTokens, action })
-  if (out) process.stdout.write(JSON.stringify(out) + '\n')
+  ctx.record('diet_events', { tool: call.name, rule: verdict.rule, est_tokens: verdict.estTokens, action: mode === 'warn' ? 'warned' : 'denied' })
+  return { action: mode === 'warn' ? 'warn' : 'deny', message: verdict.reason }
 }
 
-function measure(source: string): void {
-  if ((process.env.AGENTARIUM_DIET ?? '').trim().toLowerCase() === 'off' || !learning()) return
-  const payload = readPayload()
-  const adapter = getAdapter(source)
-  const call = adapter.toolCall(payload)
-  const chars = adapter.toolResultChars(payload)
-  if (call === null || chars === null) return
-  const kind = diet.sizeKind(call)
-  if (!kind) return
-  events.log(loadSettings().dbPath, 'diet_sizes', { session_id: adapter.sessionId(payload), source: adapter.name,
-    tool: call.name, kind, chars, est_tokens: Math.ceil(chars / 4) })
+/** Post-tool: how much the call printed, filed under the program or the file type (never the command or the output). */
+const measure: HookHandler = (input, ctx) => {
+  if (ctx.setting('AGENTARIUM_DIET') === 'off' || !learning()) return
+  const chars = ctx.adapter.toolResultChars(input.payload)
+  if (input.tool === null || chars === null) return
+  const kind = diet.sizeKind(input.tool)
+  if (kind) ctx.record('diet_sizes', { tool: input.tool.name, kind, chars, est_tokens: Math.ceil(chars / 4) })
 }
+
+export const hooks = { guard, measure }
 
 function sizes(args: string[]): number {
   const all = learned(defaultDbPath(), 1)
@@ -112,16 +104,10 @@ function sizes(args: string[]): number {
   return 0
 }
 
-export function main(args: string[]): number {
+export async function main(args: string[]): Promise<number> {
   const [first = 'claude-code', second = 'claude-code'] = args
   if (first === 'sizes') return sizes(args.slice(1))
-  try {
-    if (first === 'measure') measure(second)
-    else guard(first)
-  } catch (e) {
-    logErr(defaultDbPath(), `diet ${first}\n${errText(e)}`)
-  }
-  return 0
+  return first === 'measure' ? hook('diet', 'measure', second, { hooks }) : hook('diet', 'guard', first, { hooks })
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

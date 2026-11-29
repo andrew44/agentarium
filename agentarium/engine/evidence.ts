@@ -19,6 +19,7 @@ export const TOOL_SHELL = 'shell'              // runs a command (command text i
 export const TOOL_SKILL = 'skill'              // invokes a skill
 export const TOOL_READ = 'read'                // reads a file (path is checked by the context diet, never stored)
 export const TOOL_OTHER = 'other'              // anything else (MCP tools etc.; the name is still checked)
+export type ToolKind = typeof TOOL_CODE_EDIT | typeof TOOL_SHELL | typeof TOOL_SKILL | typeof TOOL_READ | typeof TOOL_OTHER
 
 export type ToolCall = {
   name: string

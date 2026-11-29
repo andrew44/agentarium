@@ -2,7 +2,7 @@
 
 # What is agentic AI?
 
-Claude Code and GitHub Copilot CLI are **AI agents**: they don't just answer, they read your files, run commands, make changes and check their own work. That is also why their bills can surprise you. This guide explains agentic AI in two parts:
+Claude Code and GitHub Copilot CLI are **AI agents**: as well as answering, they read your files, run commands, make changes and check their own work, which is also why their bills can surprise you. This guide explains agentic AI in two parts:
 
 1. **[The simple version](#part-1-the-simple-version)**: no technical background needed. Five minutes.
 2. **[The technical version](#part-2-the-technical-version)**: the agent loop, tool calling, subagents, and why agents spend tokens the way they do.
@@ -68,7 +68,7 @@ agentarium is built for exactly this. **groundhog** spots the agent going round 
 
 - **Be clear about the goal**, and what "done" looks like ("the tests pass", "only change this folder").
 - **Keep the approvals on for risky actions.** Good agents ask before deleting things, pushing code or spending money.
-- **Check the result**, not just the summary. Agents can be confidently wrong, just like the LLM inside them.
+- **Check the result** as well as the summary. Agents can be confidently wrong, just like the LLM inside them.
 - **Watch the cost.** The agentarium status line shows it live, and **budget** can stop a task before it overspends.
 
 That's the big picture. If you want the machinery, read on.

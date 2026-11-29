@@ -1339,6 +1339,16 @@ function demo(args: string[]): number {
     lines.push(render({ model: 'Sonnet 5.5', total, cost: usd * rate, symbol, estimated: false, pct, ttl: 300, remaining: rem }, style, cfg))
   }
   lines.push(render({ model: 'gpt-5', total: 0, cost: 0, symbol, estimated: true, pct: 0, ttl: 300, remaining: null }, style, cfg))
+  // and with the forecast row under it, as a busy session shows it: warm, then the cache gone cold
+  const r = (v: number) => v * rate
+  const busy: Info = { model: 'Opus 5.5', total: 3_400_000, cost: r(2.41), symbol, estimated: false, pct: 81, ttl: 300, remaining: 95 }
+  const warm: Outlook = { step: r(0.06), forecast: r(0.58), steps: 10, at_risk: r(0.71), cold: false, saved: r(0.86),
+    budget: { kind: 'daily', limit: r(5), spent: r(3.8), left: r(1.2), steps_left: 24 },
+    tip: { action: '/compact', saves: r(0.31), why: 'the context is 81% full: re-read at every step', kind: 'compact' } }
+  lines.push('', render(busy, style, cfg), renderOutlook(warm, busy, style))
+  const cold: Info = { ...busy, remaining: 0 }
+  lines.push('', render(cold, style, cfg), renderOutlook({ ...warm, cold: true,
+    tip: { action: '/clear', saves: r(0.64), why: 'a fresh start from the doggybag costs less than re-reading', kind: 'clear' } }, cold, style))
   process.stdout.write(lines.join('\n') + '\n')
   return 0
 }
@@ -1633,65 +1643,6 @@ const statuslineMode = () => (process.env.AGENTARIUM_STATUSLINE ?? '').trim().to
 const HINT_FILE = join(CFG_DIR, 'statusline-offered')
 const quiet = () => {}
 
-// agentarium was tokenomics until 0.0.1. A status line still running tokenomics's copy is an older
-// install of this one, so migrate() moves it over. tokenomics's own files are left as they are.
-const TOKENOMICS_DIR = process.env.TOKENOMICS_HOME || join(HOME, '.tokenomics')
-const TOLD_FILE = join(CFG_DIR, 'tokenomics-told')
-/** Written by scripts/import.ts once tokenomics's history is in. */
-export const IMPORTED_FILE = join(CFG_DIR, 'tokenomics-import.json')
-
-/** A status line that runs tokenomics's copy of this script. */
-export const isTokenomics = (command: string | null): boolean =>
-  Boolean(command) && command!.includes(TOKENOMICS_DIR) && command!.includes(COPY_NAME)
-
-/** Point a status line that still runs tokenomics's copy at ours. The CLIs moved; never throws. */
-export function migrate(): string[] {
-  const moved: string[] = []
-  for (const t of ['claude', 'copilot']) {
-    try {
-      if (isTokenomics(statusLine(t))) {
-        install(t, { out: quiet })
-        moved.push(t)
-      }
-    } catch {
-      // never in the way
-    }
-  }
-  return moved
-}
-
-/** Claude Code still has the tokenomics plugin on, so its hooks run beside these: every prompt and
- *  tool call checked twice, and two notices for one problem. */
-export function tokenomicsPluginOn(): boolean {
-  try {
-    const on = (readJson(settingsPath('claude')) as Obj).enabledPlugins
-    return isObj(on) && Object.entries(on).some(([k, v]) => k.startsWith('tokenomics@') && v === true)
-  } catch {
-    return false
-  }
-}
-
-/** What's left to do after a move from tokenomics, said once (null: nothing, or said already). */
-function tokenomicsNote(moved: string[]): string | null {
-  if (existsSync(TOLD_FILE)) return null
-  const parts: string[] = []
-  if (moved.length) parts.push("The status line is agentarium's now.")
-  if (tokenomicsPluginOn()) parts.push('tokenomics is still installed, so every prompt is checked twice: /plugin uninstall tokenomics@tokenomics removes it.')
-  if (isFile(join(TOKENOMICS_DIR, 'spendlens.db')) && !existsSync(IMPORTED_FILE)) {
-    const where = TOKENOMICS_DIR.startsWith(HOME) ? `~${TOKENOMICS_DIR.slice(HOME.length)}` : TOKENOMICS_DIR
-    parts.push(`tokenomics's history is in ${where}: \`agentarium import\` brings it over and leaves tokenomics's files as ` +
-      `they are (without that command: sh "${join(HERE, 'run.sh')}" import.ts).`)
-  }
-  if (!parts.length) return null
-  try {
-    mkdirSync(CFG_DIR, { recursive: true })
-    writeFileSync(TOLD_FILE, new Date().toISOString(), 'utf8')
-  } catch {
-    // said every session until it can be noted: still better than never
-  }
-  return `agentarium, moving from tokenomics: ${parts.join(' ')}`
-}
-
 /** The command the CLIs run: this Node.js, and the installed copy. */
 function command(): string {
   return `"${process.execPath}" --disable-warning=ExperimentalWarning "${installedCopy()}"`
@@ -1702,9 +1653,9 @@ export function install(target: string, opts: { remove?: boolean, keepExisting?:
   let targets = target === 'both' ? ['claude', 'copilot'] : [target]
   for (const t of targets) settingsPath(t)                   // validate before touching anything
   if (opts.keepExisting) {                                   // never replace someone else's status line
-    const theirs = (t: string) => {                         // tokenomics's copy is an older one of ours
+    const theirs = (t: string) => {
       const line = statusLine(t)
-      return line !== null && !isOurs(line) && !isTokenomics(line)
+      return line !== null && !isOurs(line)
     }
     for (const t of targets) {
       if (theirs(t)) out(`Skipped ${t}: it already has a status line (${statusLine(t)}). Run --install ${t} to replace it.`)
@@ -1747,7 +1698,6 @@ function status(): number {
     const cmd = statusLine(t)
     const where = settingsPath(t)
     if (isOurs(cmd)) lines.push(`${t} status line: installed (${where})`)
-    else if (isTokenomics(cmd)) lines.push(`${t} status line: tokenomics's copy (agentarium's replaces it at the next session start)`)
     else if (cmd) lines.push(`${t} status line: another status line is set in ${where}: ${cmd}`)
     else lines.push(`${t} status line: not installed`)
   }
@@ -1795,8 +1745,6 @@ function sync(): number {
   readPayload()                                             // the hook payload; not needed
   const said: string[] = []
   try {
-    const note = tokenomicsNote(migrate())                  // a status line still on tokenomics's copy moves first
-    if (note) said.push(note)
     const mode = statuslineMode()
     const cmd = statusLine('claude')
     if (isOurs(cmd) || isOurs(statusLine('copilot'))) {

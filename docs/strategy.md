@@ -2,12 +2,11 @@
 
 # Product strategy
 
-> **agentarium prevents future spend, it doesn't just report past spend.** Every other choice in this
-> document follows from that.
+> **agentarium stops spend before it happens; its reports exist to tune that.** Every other choice in
+> this document follows from it.
 
-Most AI cost tools are receipts: they tell you what you already paid. By the time a receipt says the
-lockfile read cost £0.40, the cache rebuild cost £0.71 and the hello-world ran on Opus, the money has
-gone. agentarium is built around the moment *before* the spend: the prompt you're about to send, the
+Most AI cost tools report what was already spent. By the time a report says the lockfile read cost
+£0.40, the cache rebuild cost £0.71 and the hello-world ran on Opus, the money has gone. agentarium is built around the moment *before* the spend: the prompt you're about to send, the
 tool call the agent is about to make, the cache that is about to go cold, the budget that is about to
 run out. Reports still matter, but their job is to tune prevention, not to be the product.
 
@@ -15,9 +14,9 @@ Three decisions put that into practice, plus one asset we keep on purpose.
 
 ---
 
-## 1. Automated prevention is the USP
+## 1. Automated prevention comes first
 
-**agentarium optimises the economics of the whole AI coding session**, not one request and not the
+**agentarium works on the cost of the whole AI coding session**, rather than one request or the
 monthly bill. It steps in automatically at each point in a session where money is about to be spent,
 and it says what it did and why, with a one-step override every time.
 
@@ -34,17 +33,17 @@ report, and the report should end in a change to a guard-rail, a setting or a ha
 
 Rules that keep prevention trustworthy:
 
-- **Never in the way.** Every guard-rail has a one-step override (`keep-model:`, `over-budget:`,
+- **An override for everything.** Every guard-rail has a one-step override (`keep-model:`, `over-budget:`,
   `# diet-ok`, sending the same prompt again) and a `warn` / `off` switch. Hooks fail silently.
-- **Priced, not preached.** Every intervention says what it saves, in the user's currency.
-- **Quality is a gate, not an afterthought.** A saving that broke tests is not a saving (taste-test).
+- **A price on every notice.** Every intervention says what it saves, in the user's currency.
+- **Quality is checked.** A saving that broke tests is not a saving (taste-test).
 
 ## 2. sommelier is the flagship
 
 sommelier is the one helper that changes the price of *every* prompt without the user doing anything.
 It sits at the most valuable decision point in a session (which model does this work?) and it already
 works in both directions: down to save money, up when a prompt needs more. That makes it the clearest
-demonstration of the USP, so it leads the README, the docs and the roadmap.
+example of automated prevention, so it leads the README, the docs and the roadmap.
 
 What sommelier does now:
 
@@ -65,7 +64,7 @@ What sommelier does now:
   bang-for-buck's cost per *successful* result suggests tier swaps. `router eval` scores the routing on
   a labelled set (38 of 42 on the right tier, 2 too low).
 - **Decides with the others.** One controller runs sommelier, budget, haggle and the guard-rails in
-  one process per prompt: one decision, one message.
+  one process per hook event: one decision, one message.
 
 Its roadmap, and the rest of the product's, is in the [roadmap](#roadmap) at the end.
 
@@ -88,13 +87,13 @@ arithmetic on the session's own figures: no model call, nothing stored.
 Since then: the outlook is the terminal status line's second row, and both show what sommelier saved
 this session, net of its hand-offs. Next for the band is in the [roadmap](#roadmap).
 
-## Copilot compatibility is a strategic asset
+## Copilot support is kept on purpose
 
 agentarium already runs on Claude Code and GitHub Copilot CLI, through one engine and one event
 format with a small adapter per assistant. We keep it that way on purpose: teams rarely use one
-assistant, and prevention that only works in one of them is a policy with a hole in it.
+assistant, and prevention that works in only one of them leaves the other's spend unchecked.
 
-We're honest about the differences rather than pretending they don't exist:
+The differences:
 
 - **What prevents spend on Copilot today:** diet, groundhog, blinkers, doggybag, till and the
   status line, with a premium-request forecast: requests left this month, the pace, the day they run
@@ -132,9 +131,9 @@ what the assistant can report, never a second implementation.
 | ✅ | **Profiles and one config file.** `frugal` / `balanced` / `quality`, and `~/.agentarium/config.json` for your own defaults; env > file > profile. | `agentarium/profile.ts`, `agentarium profile` |
 | ✅ | **Fewer things to learn.** Three groups (prevent, look forward, prove and audit) and one `audit` that runs every leak check, biggest money first. | `audit.ts`, the README |
 | ✅ | **Copilot: a premium-request budget and forecast** on the status line and `agentarium copilot`. | `premiumOutlook`, `renderPremium` |
-| ✅ | **Measured, not just estimated, savings.** The next prompt reads what the routed subagent really used from the transcript and logs it beside the estimate; `router status` shows both; `learn` calibrates the task shape (`WORK`) from the measured routes. | `measureSidechain`, `work()`, `measuredSummary` |
+| ✅ | **Measured savings beside the estimates.** The next prompt reads what the routed subagent really used from the transcript and logs it beside the estimate; `router status` shows both; `learn` calibrates the task shape (`WORK`) from the measured routes. | `measureSidechain`, `work()`, `measuredSummary` |
 | ✅ | **Cache-aware hook routing** (part two). The hook prices the hand-off with the session's cache: cold, both sides pay the context re-write (so it's priced, but it doesn't change whether a route pays: the Agent call re-writes it too); warm, a routed task that outlasts the cache costs the relay a re-write, which stops big-context routes down. | `cacheState`, `estimateHandoff(…, cache)` |
-| ✅ | **Escalate on evidence, not only words.** A routed-down answer that ended on a failing check, was reverted or refused, or tripped groundhog counts as a miss in the hook; in the proxy's tool loop, two failing checks in a row, a revert or a groundhog refusal moves up one tier mid-loop. | `missEvidence`, `loopEvidence` |
+| ✅ | **Escalation on evidence as well as words.** A routed-down answer that ended on a failing check, was reverted or refused, or tripped groundhog counts as a miss in the hook; in the proxy's tool loop, two failing checks in a row, a revert or a groundhog refusal moves up one tier mid-loop. | `missEvidence`, `loopEvidence` |
 | ✅ | **Learning per project.** Routes are logged with the repository's name; a project with enough routes in a tier gets its own offset (a 0 included), the rest fall back to the global ones. | `learn` (`projects`), `loadConfig(project)` |
 | ✅ | **haggle's agreed price as a budget.** An open contract's cap is a budget the band's forecast counts down against ("£0.80 of £2.00 left this task, ~3 steps") when it's the tightest. | `taskContractUsd`, `budgetLeft(…, task)` |
 | ✅ | **The controller on Copilot too.** One process for Copilot's prompt hook (till, premium, doggybag, blinkers), and a premium-request guard that pauses once the allowance is used up as soon as the adapter reports Copilot honours prompt-hook output; until then it records `would-pause`. | `COPILOT_STEPS`, `premium.ts`, `Capability.PROMPT_DECISION` |
@@ -148,6 +147,9 @@ what the assistant can report, never a second implementation.
 | ✅ | **Every Claude Code hook event in use.** `PostToolUse` (diet learns what each program prints), `SubagentStop` (each subagent's real cost), `PreCompact` (doggybag before compaction) and `Notification` (kettle: time left on the cache). Two new guards catch spend before it happens: cache-buster (an instruction-file edit mid-session) and too-many-cooks (a subagent not worth sending). | `cachebuster.ts`, `toomanycooks.ts`, `kettle.ts`, `engine/prefix.ts` |
 | ✅ | **A guard on pasted logs.** hold-up pauses a prompt of 10,000 tokens or more before it joins the conversation, says whether it's a log, data, an encoded blob, a diff, source code, a document or other text, prices carrying it and suggests pointing the agent at the file instead. It also pauses a short prompt that is blatantly too broad ("refactor the whole codebase") with nothing named to start from. Claude Code and VS Code. | `holdup.ts`, `engine/holdup.ts` |
 | ✅ | **Cost before and after the work.** dry-run prices a skill, plugin or MCP server before it's installed; receipt puts what a branch cost into a commit trailer or a pull request. | `dryrun.ts`, `receipt.ts` |
+| ✅ | **One process per hook event.** Every helper is a mod declared in one catalogue, with its settings, dependencies and the events it answers on each platform; the controller runs every mod an event needs in one process and merges their decisions (the strongest wins; on a prompt the first pause decides alone). A Bash call in Claude Code went from five Node.js processes to two, and the hook files are generated from the catalogue. | `agentarium/core/`, `scripts/mods.ts`, `controller.ts`, `build.ts hooks` |
+| ✅ | **Compiled once, reused.** The launcher keeps each TypeScript file's compiled JavaScript (Node's own compiler) until the file changes, so a hook skips the type stripper's start-up: about 60 ms a run instead of 140. | `scripts/launch.mjs`, `AGENTARIUM_COMPILE_CACHE` |
+| ✅ | **Settings checked, hook time shown.** Every `AGENTARIUM_*` setting is declared; `agentarium doctor` and `agentarium mods check` name a bad value or a name nothing reads (with the one it probably meant). The dashboard's Hook overhead panel shows each event's median time and the step that costs most. | `core/settings.ts`, `hookTimes` |
 | ✅ | **Run, then trim.** colander strains the output of a successful test run, build, lint or install before the model reads it (passing tests, progress bars and install chatter out; summaries, warnings and failures in), and saves the full output for the agent to grep. No retry, unlike a deny. The first helper to rewrite a tool's result, on Claude Code (`updatedToolOutput`) and Copilot CLI (`modifiedResult`). | `colander.ts`, `engine/colander.ts`, `replaceOutput` |
 | ✅ | **A prompt judged before it is sent.** rate-my-prompt (alias judge) scores a prompt out of 10 on five cost criteria and suggests a tighter one. | `ratemyprompt.ts`, `engine/promptscore.ts` |
 
@@ -249,7 +251,7 @@ should be written against the contract test before any of its features.
 
 **Picking the first new adapter.** The contract makes the Priority 1 choice a scoring exercise. For each
 candidate, before writing code, fill in its column of the capability table from its published hook and
-extension docs, then rank by what agentarium could *prevent* there, not just record: `prompt_decision`
+extension docs, then rank by what agentarium could *prevent* there, as well as record: `prompt_decision`
 and `tool_decision` first (guards can act), then `token_usage` or `proxy_endpoint` (sommelier and the
 band have figures), then `transcript`. That research is below.
 
@@ -292,7 +294,7 @@ unreliable, ✗ none, ? not found in the docs.
 - **Codex** renamed its feature flag, added hook trust review, and calls its transcript unstable.
   New `PreModelRequest` and `PostModelRequest` events fire per model request, retries included.
 - **Junie** is confirmed as the closest to Claude Code's hook shape, but it is Early Access.
-- **Copilot**'s `modifiedPrompt` is still SDK-only, as the [Copilot section](#copilot-compatibility-is-a-strategic-asset)
+- **Copilot**'s `modifiedPrompt` is still SDK-only, as the [Copilot section](#copilot-support-is-kept-on-purpose)
   says, with a new `userPromptTransformed` event to test.
 
 **The ranking**, by what agentarium could prevent there:
@@ -480,7 +482,7 @@ So the work is one shared way to count, used by every report, not a fourth repor
    agree to the penny.
 2. **`platform` as a dimension.** `split-the-bill --by platform` and a platform column in the weekly report.
    Money columns add up only across token-billed platforms. Premium requests get their own column and are
-   never added to money, as the [Copilot rules](#copilot-compatibility-is-a-strategic-asset) say.
+   never added to money, as the [Copilot rules](#copilot-support-is-kept-on-purpose) say.
 3. **Cumulative spend.** Each report gains a running total per day and month-to-date beside the window, from
    `cost_events` and `provider_events`, with the month-end projection the band already uses for budgets.
    `split-the-bill --month` shows the same for the finance team's period.
@@ -679,7 +681,7 @@ have been tried by hand.
 **Additions from a fourth pass** (hook reference and community rollout parsers, 23 November 2026). Fields marked ‡
 come from third-party parsers, not OpenAI's docs.
 
-- **A plan-limit forecast, not just tokens.** The rollout's `token_count` events are said to carry `rate_limits`
+- **A plan-limit forecast as well as tokens.** The rollout's `token_count` events are said to carry `rate_limits`
   with the share used of the 5-hour and weekly windows ‡. On a ChatGPT plan that gives Codex the counterpart of
   Copilot's premium forecast: "62% of the 5-hour window used, at this pace it runs out at 15:40". Claude Code's
   subscription has the same two windows, so one plan-limits piece in `services/` could serve both, beside
@@ -706,7 +708,7 @@ come from third-party parsers, not OpenAI's docs.
 
 **Additions from a fifth pass** (hooks page, 23 November 2026). Three points the passes above leave open.
 
-- **Per attempt or running total?** Codex's rollout file keeps both a `last_token_usage` and a
+- **Per attempt or a running total.** Codex's rollout file keeps both a `last_token_usage` and a
   `total_token_usage` ‡. If `PostModelRequest.token_usage` turns out to be the running total, writing it per row
   would count a session many times over. The meter should store the difference from the previous row in the
   same session when the figure only ever grows, and the first recorded payload decides which.

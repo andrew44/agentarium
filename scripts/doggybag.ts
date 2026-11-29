@@ -50,10 +50,12 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { defaultDbPath } from '../agentarium/config.ts'
+import { native, type HookHandler, type HookInput } from '../agentarium/core/index.ts'
 import { withDb, type Db } from '../agentarium/engine/db.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
 import { anonSessionId, errText, fmt, int, isMain, isObj, logErr, now, parseTs, readStdin, sha1, type Obj } from '../agentarium/util.ts'
 import { currency, formatMoney, loadCfg, usageCostUsd } from './statusline.ts'
+import { hook } from './mods.ts'
 
 const HOME = homedir()
 const FALLBACK_DIR = join(process.env.AGENTARIUM_HOME || join(HOME, '.agentarium'), 'doggybags')   // when the project folder is unknown or read-only
@@ -610,6 +612,16 @@ function guessTranscript(cwd: string): string | null {
   return isDir(folder) ? newestJsonl(folder) : null
 }
 
+/** The mod's handlers. start, prompt and compact answer Claude Code only (scripts/mods.ts), in its output shape. */
+const enabled = <T>(fn: (input: HookInput) => T) => (input: HookInput) => (cfg.enabled() ? fn(input) : undefined)
+export const hooks: Record<string, HookHandler> = {
+  arm: enabled((i) => arm(i.payload, i.platform)),
+  end: enabled((i) => end(i.payload, i.platform)),
+  compact: enabled((i) => compact(i.payload, i.platform)),
+  start: enabled((i) => native(start(i.payload))),
+  prompt: enabled((i) => native(prompt(i.payload, i.platform))),
+}
+
 export async function main(argv: string[]): Promise<number> {
   const mode = argv[0] ?? 'arm'
   try {
@@ -619,28 +631,23 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (!cfg.enabled()) return 0
     const source = argv[1] ?? 'claude-code'
-    const raw = readStdin()
-    let d: Obj = {}
-    try {
-      const v = raw.trim() ? JSON.parse(raw) : {}
-      d = isObj(v) ? v : {}
-    } catch {
-      d = {}
-    }
-    if (mode === 'write' && !Object.keys(d).length) {
-      const t = guessTranscript(process.cwd())
-      d = { cwd: process.cwd(), transcript_path: t ?? '', session_id: t ? basename(t, '.jsonl') : null }
-    }
-    let out: Obj | null = null
-    if (mode === 'arm') arm(d, source)
-    else if (mode === 'end') end(d, source)
-    else if (mode === 'write') {
+    if (Object.hasOwn(hooks, mode)) return hook('doggybag', mode, source, { hooks })
+    if (mode === 'write') {
+      const raw = readStdin()
+      let d: Obj = {}
+      try {
+        const v = raw.trim() ? JSON.parse(raw) : {}
+        d = isObj(v) ? v : {}
+      } catch {
+        d = {}
+      }
+      if (!Object.keys(d).length) {
+        const t = guessTranscript(process.cwd())
+        d = { cwd: process.cwd(), transcript_path: t ?? '', session_id: t ? basename(t, '.jsonl') : null }
+      }
       const m = pack(d, source, 'manual')
       process.stdout.write((m ? m.path : 'doggybag: no transcript found for this folder') + '\n')
-    } else if (mode === 'compact') out = compact(d, source)
-    else if (mode === 'start') out = start(d)
-    else if (mode === 'prompt') out = prompt(d, source)
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
+    }
   } catch (e) {
     logErr(defaultDbPath(), `doggybag ${mode}\n${errText(e)}`)
   }

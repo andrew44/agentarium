@@ -256,13 +256,15 @@ describe('an upgrade never loses the database', () => {
 
     const db = connect(path)
     db.run("INSERT INTO sessions(session_id, label) VALUES('s1', 'capex')")
-    guardUpgrade(db, path, '0.0.2')                             // the next version opens it
-    guardUpgrade(db, path, '0.0.2')                             // and again: no second copy
+    const [a, b, c2] = VERSION.split('.').map(Number)
+    const next = `${a}.${b}.${c2 + 1}`                          // whatever this version is, the one after it
+    guardUpgrade(db, path, next)                                // the next version opens it
+    guardUpgrade(db, path, next)                                // and again: no second copy
     db.close()
-    assert.equal(header(path), versionNumber('0.0.2'))
+    assert.equal(header(path), versionNumber(next))
     const copies = readdirSync(join(t.home, 'backups'))
     assert.equal(copies.length, 1, copies.join(' '))
-    assert.match(copies[0], /^till-before-0\.0\.2-\d{8}\.db$/)
+    assert.equal(copies[0].replace(/\d{8}\.db$/, ''), `till-before-${next}-`)
     const copy = new Db(join(t.home, 'backups', copies[0]), { readOnly: true })
     try {
       assert.equal(copy.get('SELECT label FROM sessions WHERE session_id=?', 's1')!.label, 'capex')

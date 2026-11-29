@@ -19,7 +19,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Line } from '../types'
-import { bar, budgetLevel, budgetText, ring, THEME, timer, tipAction } from './lens'
+import { bar, budgetLevel, budgetText, dot, health, mark, ring, THEME, timer, tipAction } from './lens'
 import type { Level } from './lens'
 import { registerPane, startPane } from './pane'
 
@@ -226,6 +226,8 @@ export const register: Register = on => {
     const pct = Math.round(b.pct ?? 0)
     const level: Level = b.level ?? 'green'
     const estimated = (b.cost ?? '').startsWith('~')
+    const state = health(b, t)
+    const tone = (l: Level | undefined) => (l && l !== 'green' ? THEME[l] : undefined)
 
     // A stat: its figure, and a small caption under it.
     const stat = (key: string, figure: JSX.Element, caption: string, color?: string) => (
@@ -234,60 +236,70 @@ export const register: Register = on => {
         <Text size="caption" color={color} dimColor={!color}>{caption}</Text>
       </Box>
     )
+    const row = (key: string, children: (JSX.Element | null | undefined | false | '')[]) => (
+      <Box key={key} flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="lg" rowGap="sm" paddingX="sm">{children}</Box>
+    )
 
-    // The outlook: what's coming, and what to do about it.
+    // The outlook: what's coming, and what to do about it. The one saving to make stands out as a callout.
     const outlookRow = () => {
       const o = b.outlook
       if (!o) return null
       const coldNow = t.caption === 'cache cold'
       const risk = o.at_risk && (coldNow
         ? stat('risk', <Text weight="semibold" tabular color={THEME.red}>+{o.at_risk}</Text>, 'cache cold · next prompt', THEME.red)
-        : stat('risk', <Text weight="semibold" tabular color={t.level === 'green' ? undefined : THEME[t.level ?? 'green']}>{o.at_risk}</Text>,
+        : stat('risk', <Text weight="semibold" tabular color={tone(t.level)}>{o.at_risk}</Text>,
           'at risk if the cache goes cold', t.level === 'red' ? THEME.red : undefined))
       const bt = o.budget && budgetText(o)
-      const tone = budgetLevel(o)
+      const bl = budgetLevel(o)
       const action = tipAction(o, t)
-      return (
-        <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="lg" rowGap="sm" paddingX="sm">
-          {stat('forecast', <Text weight="semibold" tabular>{o.forecast}</Text>, `next ${o.steps} steps · forecast`)}
-          {bt && stat('budget', <Text weight="semibold" tabular color={tone && THEME[tone]}>{bt.figure}</Text>,
-            bt.caption, tone && THEME[tone])}
-          {risk}
-          {o.tip && action && stat('tip',
-            <Text weight="semibold" wrap="end"><Text color="claude">→ </Text>{action}<Text dimColor> saves ~{o.tip.saves}</Text></Text>,
-            o.tip.why)}
-          {o.saved && stat('saved', <Text weight="semibold" tabular color={THEME.green}>{o.saved}</Text>, 'saved by sommelier · this session')}
-        </Box>
-      )
+      return row('outlook', [
+        stat('forecast', <Text weight="semibold" tabular>{o.forecast}</Text>, `next ${o.steps} steps · forecast`),
+        bt && stat('budget', <Text weight="semibold" tabular color={bl && THEME[bl]}>{bt.figure}</Text>, bt.caption, bl && THEME[bl]),
+        risk,
+        o.tip && action && (
+          <Box key="tip" flexDirection="column" borderStyle="round" borderColor="claude" paddingX="sm">
+            <Text weight="semibold" wrap="end"><Text color="claude">→ </Text>{action}<Text dimColor> saves ~{o.tip.saves}</Text></Text>
+            <Text size="caption" dimColor>{o.tip.why}</Text>
+          </Box>
+        ),
+        o.saved && stat('saved', <Text weight="semibold" tabular color={THEME.green}>{o.saved}</Text>, 'saved by sommelier · this session'),
+      ])
     }
 
     // `await next(e)` among the children: before v2.1.323 the band was one shared drawing, and
     // this keeps the rows of the mods after this one there.
     return (
-      <Box flexDirection="column">
-        <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="lg" rowGap="sm" paddingX="sm">
-          {stat('model',
-            <Text weight="semibold" wrap="end"><Text color="claude">✦ </Text>{b.model ?? ''}</Text>,
-            'model')}
-          {stat('context',
+      <Box flexDirection="column" rowGap="xs">
+        {row('now', [
+          stat('model',
+            <Box flexDirection="row" alignItems="center" gap="xs">
+              <Svg source={mark(14)} alt="agentarium" width={14} height={14} />
+              <Text weight="semibold" wrap="end">{b.model ?? ''}</Text>
+            </Box>,
+            'model'),
+          stat('context',
             <Box flexDirection="row" alignItems="center" gap="sm">
               <Svg source={bar(pct)} alt={`Context window ${pct}% full`} width={96} height={8} />
-              <Text weight="semibold" tabular color={level === 'green' ? undefined : THEME[level]}>{pct}%</Text>
+              <Text weight="semibold" tabular color={tone(level)}>{pct}%</Text>
             </Box>,
             level === 'red' ? 'context · compact soon' : level === 'yellow' ? 'context · filling up' : 'context',
-            level === 'green' ? undefined : THEME[level])}
-          {stat('tokens', <Text weight="semibold" tabular>{b.tokens ?? ''}</Text>, 'tokens')}
-          {stat('cost',
-            <Text weight="semibold" tabular>{estimated ? (b.cost ?? '').slice(1) : b.cost ?? ''}</Text>,
-            estimated ? 'spent · est.' : 'spent')}
-          {stat('cache',
+            tone(level)),
+          stat('tokens', <Text weight="semibold" tabular>{b.tokens ?? ''}</Text>, 'tokens'),
+          stat('cost', <Text weight="semibold" tabular>{estimated ? (b.cost ?? '').slice(1) : b.cost ?? ''}</Text>,
+            estimated ? 'spent · est.' : 'spent'),
+          stat('cache',
             <Box flexDirection="row" alignItems="center" gap="xs">
               <Svg source={ring(t.frac, t.level)} alt={`Prompt cache: ${t.caption}, ${t.text} left`} width={14} height={14} />
               <Text weight="semibold" tabular color={t.level ? THEME[t.level] : undefined} dimColor={!t.level}>{t.text}</Text>
             </Box>,
-            t.caption,
-            t.level === 'red' ? THEME.red : undefined)}
-        </Box>
+            t.caption, t.level === 'red' ? THEME.red : undefined),
+          stat('health',
+            <Box flexDirection="row" alignItems="center" gap="xs">
+              <Svg source={dot(state.level)} alt={`agentarium: ${state.word}`} width={10} height={10} />
+              <Text weight="medium" color={tone(state.level)}>{state.word}</Text>
+            </Box>,
+            'agentarium'),
+        ])}
         {outlookRow()}
         {await next(e)}
       </Box>

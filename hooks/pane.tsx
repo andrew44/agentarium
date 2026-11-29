@@ -23,7 +23,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Line, PaneTab } from '../types'
-import { budgetLevel, budgetText, THEME, timer, tipAction } from './lens'
+import { bar, budgetLevel, budgetText, dot, health, mark, ring, THEME, timer, tipAction } from './lens'
 import type { Level, Timer } from './lens'
 
 const PANE = 'agentarium'
@@ -105,7 +105,7 @@ export function advise(b: Line, t: Timer): Advice[] {
 
 /** The pane's part of session.start (band.tsx's hook calls it: one such hook per plugin). */
 export async function startPane($: EngineInterface, surface: string | null) {
-  await $.command.register({ name: COMMAND, description: 'Show the session\'s numbers and advice in a pane' })
+  await $.command.register({ name: 'agentarium-pane', description: 'Show the session\'s numbers and advice in a pane' })
   // an app that attached before this plugin started raises no session.attach for it
   const where = surface ?? (await $.session.surfaces())[0] ?? null
   if (where) await openUnasked($, where)
@@ -156,9 +156,9 @@ export function registerPane(on: On) {
   waiting = null
   toldWaiting = false
 
-  on('command.run', { command: COMMAND }, async $ => {
-    await $.store.delete(CLOSED)
-    const placed = await open($)
+  on('command.run', { command: 'agentarium-pane' }, async $ => {   // a literal: validate can see it answers its own command
+    await $.store.delete(CLOSED).catch(() => {})                 // forgetting a close can't stop the opening
+    const placed = await open($).catch((err: unknown) => ({ isPlaced: false, reason: String(err) }))
     waiting = null                 // asked: this reply says it, the timer needn't
     if (placed.isPlaced) return { text: 'Agentarium pane opened.' }
     return { text: `Agentarium pane opened, but nothing here draws it yet: ${placed.reason}. ` +
@@ -175,12 +175,18 @@ export function registerPane(on: On) {
   on('ui.close', { id: PANE }, async ($, e, next) => {
     const closed = await next(e)
     isOpen = false
-    if (e.origin.kind === 'person') await $.store.set(CLOSED, true)
+    if (e.origin.kind === 'person') {
+      await $.store.set(CLOSED, true).catch(err => $.ui.log(`agentarium pane: ${String(err)}`, { to: 'debug' }))
+    }
     return closed
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Progress } = $.ui.resolve(e)
+    const els = $.ui.resolve(e)
+    const { Box, Text, Button, Progress } = els
+    const Svg = 'Svg' in els ? els.Svg : null             // the terminal draws no pictures
+    // (not `h`: JSX compiles to the global h)
+    const pic = (source: string, alt: string, width: number, height = width) => (Svg ? <Svg source={source} alt={alt} width={width} height={height} /> : null)
     const b = await read($, line)
     const current = await read($, tab)
     const t = b ? timer(b, (await $.clock.now()) / 1000) : null
@@ -190,21 +196,46 @@ export function registerPane(on: On) {
     const colour = (level: Level | undefined) => (level && level !== 'green' ? THEME[level] : undefined)
 
     // A card: a caption over its figure, in a rounded border.
-    const card = (key: string, caption: string, figure: JSX.Element, foot?: JSX.Element | null) => (
-      <Box key={key} flexDirection="column" borderStyle="round" borderDimColor paddingX="sm"
+    const card = (key: string, caption: string, figure: JSX.Element, foot?: JSX.Element | null, border?: string) => (
+      <Box key={key} flexDirection="column" borderStyle="round" borderDimColor={!border} borderColor={border} paddingX="sm"
         flexGrow={1} minWidth={wide ? 18 : undefined}>
         <Text size="caption" dimColor>{caption}</Text>
         {figure}
         {foot}
       </Box>
     )
-    const figure = (text: string, color?: string) =>
-      <Text size="heading" weight="semibold" tabular color={color}>{text}</Text>
+    const figure = (text: string, color?: string, size: 'heading' | 'title' = 'heading') =>
+      <Text size={size} weight="semibold" tabular color={color}>{text}</Text>
 
-    if (!b || !t) return <Box padding="sm">{muted('Waiting for the first numbers: they arrive after the first reply.')}</Box>
+    // agentarium's name and mark, the model, and how the session is doing, over every tab.
+    const header = (model: string, state?: { level: Level, word: string }) => (
+      <Box flexDirection="row" alignItems="center" gap="sm">
+        {pic(mark(20), 'agentarium', 20)}
+        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+          <Text weight="bold">agentarium</Text>
+          {model ? <Text size="caption" dimColor wrap="end">{Svg ? '' : '✦ '}{model}</Text> : null}
+        </Box>
+        {state && (
+          <Box flexDirection="row" alignItems="center" gap="xs">
+            {pic(dot(state.level), state.word, 10)}
+            <Text size="footnote" weight="medium" color={colour(state.level)}>{Svg ? '' : '● '}{state.word}</Text>
+          </Box>
+        )}
+      </Box>
+    )
+
+    if (!b || !t) {
+      return (
+        <Box flexDirection="column" padding="sm" gap="sm">
+          {header('')}
+          {muted('Waiting for the first numbers: they arrive after the first reply.')}
+        </Box>
+      )
+    }
     if (!b.show) {
       return (
         <Box flexDirection="column" padding="sm" gap="xs">
+          {header(b.model ?? '')}
           <Text>The numbers are off.</Text>
           {muted('agentarium statusline --band-on (or AGENTARIUM_BAND=on) brings them back.')}
         </Box>
@@ -217,13 +248,14 @@ export function registerPane(on: On) {
     const cost = estimated ? (b.cost ?? '').slice(1) : b.cost ?? ''
     const tips = advise(b, t)
     const urgent = tips.filter(a => a.level === 'red').length
+    const state = health(b, t)
 
     const adviceRow = (a: Advice, i: number) => {
-      const mark = a.level === 'tip' ? '→' : a.level === 'green' ? '✓' : a.level === 'red' ? '▲' : '●'
+      const sign = a.level === 'tip' ? '→' : a.level === 'green' ? '✓' : a.level === 'red' ? '▲' : '●'
       const color = a.level === 'tip' ? 'claude' : a.level === 'green' ? THEME.green : THEME[a.level]
       return (
-        <Box key={`advice-${i}`} flexDirection="row" gap="sm">
-          <Text color={color} weight="bold">{mark}</Text>
+        <Box key={`advice-${i}`} flexDirection="row" gap="sm" borderStyle="round" borderColor={color} paddingX="sm">
+          <Text color={color} weight="bold">{sign}</Text>
           <Box flexDirection="column" flexShrink={1}>
             <Text weight="semibold" color={a.level === 'red' ? THEME.red : undefined}>{a.title}</Text>
             <Text size="footnote" dimColor>{a.detail}</Text>
@@ -238,6 +270,7 @@ export function registerPane(on: On) {
       return (
         <Box flexDirection="column" gap="xs" padding="xs">
           <Box flexDirection="row" gap="md" alignItems="center">
+            {pic(dot(state.level), state.word, 8)}
             <Text weight="semibold" tabular>{cost}</Text>
             <Text tabular color={colour(level)}>{pct}% ctx</Text>
             <Text tabular color={colour(t.level)} dimColor={!t.level}>{t.icon} {t.text}</Text>
@@ -250,18 +283,21 @@ export function registerPane(on: On) {
 
     const now = () => (
       <Box flexDirection="column" gap="sm">
-        <Box flexDirection="row" alignItems="center" gap="sm">
-          <Text color="claude" weight="bold">✦</Text>
-          <Text weight="semibold">{b.model ?? ''}</Text>
-        </Box>
         <Box flexDirection="row" flexWrap="wrap" gap="sm">
-          {card('spent', estimated ? 'spent · est.' : 'spent', figure(cost))}
-          {card('tokens', 'tokens', figure(b.tokens ?? ''))}
+          {card('spent', estimated ? 'spent · est.' : 'spent', figure(cost, undefined, 'title'), muted('this session'))}
+          {card('tokens', 'tokens', figure(b.tokens ?? '', undefined, 'title'), muted('read and written'))}
         </Box>
         {card('context', level === 'red' ? 'context · compact soon' : level === 'yellow' ? 'context · filling up' : 'context window',
-          figure(`${pct}%`, colour(level)),
+          <Box flexDirection="row" alignItems="center" gap="sm">
+            {figure(`${pct}%`, colour(level))}
+            {pic(bar(pct, 120), `Context window ${pct}% full`, 120, 8)}
+          </Box>,
           <Progress label="Context window" value={pct} max={100} valueText={`${pct}% full`} color={THEME[level]} />)}
-        {card('cache', t.caption, figure(t.text, colour(t.level)),
+        {card('cache', t.caption,
+          <Box flexDirection="row" alignItems="center" gap="sm">
+            {pic(ring(t.frac, t.level), `Prompt cache: ${t.caption}`, 18)}
+            {figure(t.text, colour(t.level))}
+          </Box>,
           b.cold_at == null ? muted('Starts with the first reply.')
             : <Progress label="Prompt cache" value={t.frac} valueText={`${t.text} left`}
               color={t.level ? THEME[t.level] : undefined} />)}
@@ -273,6 +309,7 @@ export function registerPane(on: On) {
       if (!o) return <Box padding="sm">{muted('No forecast yet: it starts once there is context to forecast from.')}</Box>
       const bt = o.budget && budgetText(o)
       const tone = budgetLevel(o)
+      const action = tipAction(o, t)
       return (
         <Box flexDirection="column" gap="sm">
           <Box flexDirection="row" flexWrap="wrap" gap="sm">
@@ -289,6 +326,9 @@ export function registerPane(on: On) {
               figure(o.cold ? `+${o.at_risk}` : o.at_risk, o.cold ? THEME.red : colour(t.level)))}
             {card('saved', 'saved by sommelier', figure(o.saved ?? 'nothing yet', o.saved ? THEME.green : undefined))}
           </Box>
+          {o.tip && action && card('tip', 'the one saving to make',
+            <Text weight="semibold" wrap="end"><Text color="claude">→ </Text>{action}<Text dimColor> saves ~{o.tip.saves}</Text></Text>,
+            muted(o.tip.why), 'claude')}
         </Box>
       )
     }
@@ -302,6 +342,7 @@ export function registerPane(on: On) {
 
     return (
       <Box flexDirection="column" gap="sm" paddingX="xs">
+        {header(b.model ?? '', state)}
         <Box flexDirection="row" flexWrap="wrap" gap="xs">
           {TABS.map(one => (
             <Button key={`tab-${one.id}`} hotkey={one.hotkey}

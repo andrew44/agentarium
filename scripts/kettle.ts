@@ -27,14 +27,15 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
-import { defaultDbPath } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
 import { ttlFor } from '../agentarium/engine/coldcache.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import { rebuildCost } from '../agentarium/engine/prefix.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { getAdapter } from '../agentarium/platform/registry.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
-import { errText, first, isMain, logErr, readPayload, type Obj } from '../agentarium/util.ts'
+import { first, isMain } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
 const TAIL_BYTES = 1_000_000
 const minTokens = () => PolicyEngine.threshold('AGENTARIUM_KETTLE_MIN_TOKENS', 20_000, { min: 0 })
@@ -57,11 +58,8 @@ export function message(k: Kettle): string {
     `(${k.ctx.toLocaleString('en-GB')} tokens, about ${fmt(k.usd)} at risk)`
 }
 
-/** OSC 9 (iTerm2, Windows Terminal, kitty, WezTerm, Ghostty) and OSC 777 (rxvt, foot, some others). */
-export function terminalSequence(text: string): string {
-  const clean = text.replace(/[\u0000-\u001f\u007f]/g, ' ')
-  return `\u001b]9;${clean}\u0007\u001b]777;notify;agentarium;${clean.replaceAll(';', ',')}\u0007`
-}
+/** The terminal notification itself: the Claude Code adapter builds it (OSC 9 and OSC 777). */
+export const terminalSequence = (text: string): string => String(getAdapter('claude-code').terminalNotice(text)?.terminalSequence ?? '')
 
 function desktop(text: string): void {
   try {
@@ -83,36 +81,25 @@ function said(dbPath: string, sid: string, turn: string): boolean {
   }
 }
 
-function hook(source: string): void {
-  const mode = PolicyEngine.mode('AGENTARIUM_KETTLE', 'on', ['on', 'desktop', 'off'])
-  if (mode === 'off') return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const adapter = getAdapter(source)
-    if (adapter.name !== 'claude-code') return
-    const kind = String(first(payload, ['notification_type'], '') || '')
-    if (kind && !['idle_prompt', 'permission_prompt', 'agent_needs_input'].includes(kind)) return
-    const path = String(first(payload, ['transcript_path'], '') || '')
-    if (!path || !existsSync(path)) return
-    const k = reading(trace.parse(path, { tail: TAIL_BYTES }))
-    if (!k || k.ctx < minTokens()) return
-    const sid = adapter.sessionId(payload)
-    if (said(dbPath, sid, k.turn)) return
-    const text = message(k)
-    if (mode === 'desktop') desktop(text)
-    const out: Obj = { terminalSequence: terminalSequence(text) }
-    PolicyEngine.log(dbPath, 'kettle_events', { session_id: sid, source: adapter.name, ctx_tokens: k.ctx,
-      at_risk_usd: Math.round(k.usd * 1e6) / 1e6, seconds_left: k.secondsLeft, action: `told:${k.turn}` })
-    process.stdout.write(JSON.stringify(out) + '\n')
-  } catch (e) {
-    logErr(dbPath, `kettle\n${errText(e)}`)
-  }
+/** Notification (Claude is waiting for you): how long the cache stays warm, once per turn. */
+const notify: HookHandler = (input, ctx) => {
+  const mode = ctx.setting('AGENTARIUM_KETTLE')
+  if (mode === 'off' || ctx.adapter.name !== 'claude-code') return
+  const kind = String(first(input.payload, ['notification_type'], '') || '')
+  if (kind && !['idle_prompt', 'permission_prompt', 'agent_needs_input'].includes(kind)) return
+  if (!input.transcript || !existsSync(input.transcript)) return
+  const k = reading(trace.parse(input.transcript, { tail: TAIL_BYTES }))
+  if (!k || k.ctx < minTokens() || said(ctx.dbPath, input.sessionId, k.turn)) return
+  const text = message(k)
+  if (mode === 'desktop') desktop(text)
+  ctx.record('kettle_events', { ctx_tokens: k.ctx, at_risk_usd: Math.round(k.usd * 1e6) / 1e6, seconds_left: k.secondsLeft, action: `told:${k.turn}` })
+  return { action: 'terminal', message: text }
 }
 
-export function main(args: string[]): number {
-  hook(args[0] ?? 'claude-code')
-  return 0
+export const hooks = { notify }
+
+export async function main(args: string[]): Promise<number> {
+  return hook('kettle', 'notify', args[0] ?? 'claude-code', { hooks })
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

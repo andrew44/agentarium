@@ -24,13 +24,14 @@
  *                              profile for the rest of the day, from the next prompt (opt-in; see profile.ts)
  * Always exits 0 on hook runs; a crash never blocks a prompt (errors go to <db>.err).
  */
-import { defaultDbPath, loadSettings } from '../agentarium/config.ts'
+import { loadSettings } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
 import * as budget from '../agentarium/engine/budget.ts'
 import * as currency from '../agentarium/engine/currency.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
 import * as store from '../agentarium/engine/store.ts'
-import { getAdapter } from '../agentarium/platform/registry.ts'
-import { errText, isMain, logErr, readPayload } from '../agentarium/util.ts'
+import { isMain } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
 function status(): void {
   const lim = budget.loadLimits()
@@ -51,31 +52,32 @@ function status(): void {
     `Session limit: ${show(lim.session)}\nMode: ${lim.mode}\n`)
 }
 
-export function main(argv: string[] = process.argv.slice(2)): void {
-  const arg = argv[0] ?? 'claude-code'
-  if (arg === 'status') return status()
+/** Prompt: a limit reached pauses the prompt; past the warning share, a notice. */
+const prompt: HookHandler = (input, ctx) => {
+  const limits = budget.loadLimits()
+  if (!budget.active(limits)) return
+  const db = store.connect(ctx.dbPath)
+  let d: budget.Decision | null
   try {
-    const limits = budget.loadLimits()
-    if (!budget.active(limits)) return
-    const payload = readPayload()
-    const adapter = getAdapter(arg)
-    const prompt = String(payload.prompt || payload.userPrompt || '')
-    const db = store.connect(loadSettings().dbPath)
-    let d: budget.Decision | null
-    try {
-      d = budget.check(db, adapter.sessionId(payload), prompt, limits)
-      budget.markPhase(db, limits)
-    } finally {
-      db.close()
-    }
-    if (d) {
-      const msg = d.message + lessons.teach(loadSettings().dbPath, 'over-budget', { sessionId: adapter.sessionId(payload), source: adapter.name })
-      const out = d.action === 'blocked' ? adapter.blockPrompt(msg) : adapter.notify(msg)
-      if (out) process.stdout.write(JSON.stringify(out) + '\n')
-    }
-  } catch (e) {
-    logErr(defaultDbPath(), `budget\n${errText(e)}`)
+    d = budget.check(db, input.sessionId, input.prompt, limits)
+    budget.markPhase(db, limits)
+  } finally {
+    db.close()
   }
+  if (!d) return
+  const message = d.message + lessons.teach(ctx.dbPath, 'over-budget', { sessionId: input.sessionId, source: ctx.adapter.name })
+  return { action: d.action === 'blocked' ? 'block' : 'warn', message }
 }
 
-if (isMain(import.meta.url)) main()
+export const hooks = { prompt }
+
+export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
+  const arg = argv[0] ?? 'claude-code'
+  if (arg === 'status') {
+    status()
+    return 0
+  }
+  return hook('budget', 'prompt', arg, { hooks })
+}
+
+if (isMain(import.meta.url)) process.exitCode = await main()

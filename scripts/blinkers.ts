@@ -32,15 +32,17 @@ import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
 
-import { findTranscript } from './coach.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
+import { native, type HookHandler } from '../agentarium/core/index.ts'
 import { withDb, type Db } from '../agentarium/engine/db.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { TOOL_CODE_EDIT } from '../agentarium/engine/evidence.ts'
 import { getAdapter } from '../agentarium/platform/registry.ts'
 import { CostEngine, InsightsEngine, PolicyEngine, TelemetryEngine } from '../agentarium/services/index.ts'
-import { argValue, asDict, errText, first, isMain, isObj, logErr, now, readPayload, type Obj } from '../agentarium/util.ts'
+import { argValue, asDict, first, isMain, isObj, now, type Obj } from '../agentarium/util.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 import { numArg, write } from './common.ts'
+import { hook } from './mods.ts'
 
 const MODES = ['ask', 'block', 'warn', 'off']
 const mode = () => PolicyEngine.mode('AGENTARIUM_BLINKERS', 'ask', MODES)
@@ -138,19 +140,12 @@ export function onTool(source: string, payload: Obj, dbPath = defaultDbPath()): 
   })
 }
 
-function hook(kind: 'prompt' | 'guard', source: string): void {
-  if (mode() === 'off') return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    if (kind === 'prompt') onPrompt(source, payload, dbPath)
-    else {
-      const out = onTool(source, payload, dbPath)
-      if (out) process.stdout.write(JSON.stringify(out) + '\n')
-    }
-  } catch (e) {
-    logErr(dbPath, `blinkers\n${errText(e)}`)
-  }
+/** Prompt: note what the task asked for. Pre-edit: ask before a change beyond it. */
+export const hooks: Record<string, HookHandler> = {
+  prompt: (input, ctx) => {
+    if (mode() !== 'off') onPrompt(input.platform, input.payload, ctx.dbPath)
+  },
+  guard: (input, ctx) => native(onTool(input.platform, input.payload, ctx.dbPath)),
 }
 
 // ---- after the fact --------------------------------------------------------------------------------
@@ -203,12 +198,9 @@ function markdown(r: Obj, title: string): string {
   return L.join('\n')
 }
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   const [cmd = 'check', ...rest] = argv
-  if (cmd === 'prompt' || cmd === 'guard') {
-    hook(cmd, rest[0] ?? 'claude-code')
-    return 0
-  }
+  if (cmd === 'prompt' || cmd === 'guard') return hook('blinkers', cmd, rest[0] ?? 'claude-code', { hooks })
   if (cmd === 'diff') {
     if (!argValue(rest, '--task')) {
       process.stderr.write('Usage: blinkers.ts diff --task "what was asked" [--base main] [--json] [--ci]\n')
@@ -228,4 +220,4 @@ export function main(argv: string[]): number {
   return 0
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

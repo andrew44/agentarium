@@ -9,11 +9,11 @@
  *   coach.ts --json             # machine-readable output
  * Read-only: never modifies the transcript or the database.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 
+import { isFile } from '../agentarium/adapters/fsutil.ts'
 import { score as opexCapexScore } from '../agentarium/engine/classifier.ts'   // the shared opex/capex scorer
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 import { argValue, fmt, int, isMain, isObj, parseTs, type Obj } from '../agentarium/util.ts'
 
 const CACHE_TTL_S = 300          // default 5-minute prompt-cache TTL
@@ -23,45 +23,8 @@ const CORRECTION_RE = new RegExp(String.raw`^\s*(no\b|nope|actually|wait\b|that'
   String.raw`why did you|undo|revert|not what|try again|that didn'?t)`, 'i')
 const NOT_PROMPT = ['<command-', '<system-reminder', '<local-command', '<user-prompt-submit-hook', 'Caveat:']
 
-function mtime(p: string): number {
-  try {
-    return statSync(p).mtimeMs
-  } catch {
-    return 0
-  }
-}
-
-function jsonl(dir: string): string[] {
-  try {
-    return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, f))
-  } catch {
-    return []
-  }
-}
-
-function subdirs(dir: string): string[] {
-  try {
-    return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(dir, d.name))
-  } catch {
-    return []
-  }
-}
-
-export function findTranscript(a: { transcript?: string | null, session?: string | null }): string | null {
-  if (a.transcript) return a.transcript
-  const base = join(homedir(), '.claude', 'projects')
-  if (a.session) {
-    for (const d of subdirs(base)) {
-      const p = join(d, `${a.session}.jsonl`)
-      if (mtime(p)) return p
-    }
-    return null
-  }
-  const munged = process.cwd().replace(/[^A-Za-z0-9]/g, '-')
-  let files = jsonl(join(base, munged))
-  if (!files.length) files = subdirs(base).flatMap(jsonl)
-  return files.length ? files.reduce((a, b) => (mtime(b) > mtime(a) ? b : a)) : null
-}
+/** Kept here too for older callers: the helpers find transcripts through agentarium/engine/transcripts.ts. */
+export { findTranscript }
 
 function textOf(content: unknown): string {
   if (typeof content === 'string') return content
@@ -197,7 +160,7 @@ export function analyse(path: string): Obj {
 
 function main(args: string[]): number {
   const p = findTranscript({ transcript: argValue(args, '--transcript'), session: argValue(args, '--session') })
-  if (!p || !mtime(p) || !statSync(p).isFile()) {
+  if (!p || !isFile(p)) {
     process.stderr.write('No transcript found. Pass --transcript <file.jsonl> or --session <id>.\n')
     return 1
   }

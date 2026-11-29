@@ -38,6 +38,7 @@ import { withDb, type Row } from '../agentarium/engine/db.ts'
 import * as events from '../agentarium/engine/events.ts'
 import * as store from '../agentarium/engine/store.ts'
 import { PolicyEngine } from '../agentarium/services/index.ts'
+import { latency } from './controller.ts'
 import { ensureHandoffs } from './doggybag.ts'
 import { ensureLog as ensureSommelierLog } from './sommelier.ts'
 import { copilotStatus } from './statusline.ts'
@@ -168,7 +169,22 @@ export function build(dbPath: string, days: number): Obj {
     totals, daily: series, projects: [...projects].map(([cwd, by]) => ({ cwd, by })),
     skills: [...skills.values()].sort((a, b) => b.sessions - a.sessions).slice(0, 10),
     sources, recent,
+    hooks: hookTimes(dbPath),
   }
+}
+
+/** What the hooks cost in time: per platform and event, the median run and its steps (controller_events). */
+export function hookTimes(dbPath: string): Obj[] {
+  const rows = latency(dbPath)
+  const out: Obj[] = []
+  for (const total of rows.filter((r) => r.step === 'total')) {
+    const steps = rows.filter((r) => r.step !== 'total' && r.source === total.source && r.event === total.event)
+      .sort((a, b) => b.median - a.median).map((r) => ({ step: r.step, ms: Math.round(r.median * 10) / 10, slow: r.slow }))
+    out.push({ source: total.source, event: total.event, runs: total.prompts, ms: Math.round(total.median * 10) / 10,
+      p90: Math.round(total.p90 * 10) / 10, steps })
+  }
+  const ORDER = ['prompt', 'tool_call', 'tool_result', 'turn_end', 'session_start', 'session_end', 'subagent_end', 'compact', 'notification']
+  return out.sort((a, b) => String(a.source).localeCompare(String(b.source)) || ORDER.indexOf(a.event) - ORDER.indexOf(b.event))
 }
 
 /** A small seeded PRNG, so the demo data is the same on every run. */
@@ -239,9 +255,39 @@ export function seedDemo(path: string): void {
       seeded.push({ sid, ts, source, cwd: proj, prompts, ctx: inp + cc, usd })
     } })
     seedActivity(db, seeded, stamp)
+    seedTimes(db, stamp)
   } finally {
     db.close()
   }
+}
+
+/** Step times like a real install records them (controller_events), so the demo shows the hook overhead. */
+function seedTimes(db: store.Db, stamp: (ts: Date) => string): void {
+  const rnd = rng(31)
+  const typical: [string, string, [string, number][]][] = [
+    ['claude-code', 'prompt', [['till', 4], ['budget', 1.2], ['holdup', 0.8], ['sommelier', 11], ['haggle', 3.5], ['ballast', 5], ['doggybag', 1.6], ['blinkers', 1.4], ['parrot', 2.2]]],
+    ['claude-code', 'tool_call', [['diet', 2.4], ['groundhog', 3.1], ['haggle', 1.2], ['blinkers', 0.9], ['cachebuster', 0.7], ['toomanycooks', 0.4]]],
+    ['claude-code', 'tool_result', [['diet', 0.9], ['colander', 4.8]]],
+    ['claude-code', 'turn_end', [['till', 7], ['doggybag', 2], ['bangforbuck', 21], ['haggle', 1.1]]],
+    ['copilot', 'tool_call', [['diet', 2.1], ['groundhog', 1.8], ['blinkers', 0.8]]],
+  ]
+  db.exec(`CREATE TABLE IF NOT EXISTS controller_events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, session_id TEXT,
+    run TEXT, source TEXT, step TEXT, ms REAL, event TEXT)`)
+  const ts = stamp(new Date())
+  db.transaction(() => {
+    for (const [source, event, steps] of typical) {
+      for (let i = 0; i < 60; i++) {
+        const run = `demo-${source}-${event}-${i}`
+        let total = 2 + rnd.uniform(0, 3)                 // loading and the payload
+        for (const [step, ms] of steps) {
+          const t = Math.max(0.1, ms * rnd.lognorm(0, 0.35))
+          total += t
+          db.run('INSERT INTO controller_events(ts,session_id,run,source,step,ms,event) VALUES(?,?,?,?,?,?,?)', ts, 'demo', run, source, step, Math.round(t * 10) / 10, event)
+        }
+        db.run('INSERT INTO controller_events(ts,session_id,run,source,step,ms,event) VALUES(?,?,?,?,?,?,?)', ts, 'demo', run, source, 'total', Math.round(total * 10) / 10, event)
+      }
+    }
+  })
 }
 
 /** What sommelier and the guards would have logged in those sessions, so the demo shows "What agentarium did". */

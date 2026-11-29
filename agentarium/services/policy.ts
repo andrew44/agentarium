@@ -13,6 +13,7 @@
  *   activity()    what every guard and sommelier did over a window, read back from their event tables,
  *                 with the money each one kept from being spent (the dashboard's "What agentarium did")
  */
+import type { HookEvent } from '../core/types.ts'
 import type { Db } from '../engine/db.ts'
 import type { PlatformAdapter } from '../platform/adapter.ts'
 import type { Obj } from '../util.ts'
@@ -40,15 +41,16 @@ export function threshold(name: string, fallback: number, bounds: { min?: number
 
 export const isOff = (name: string) => (process.env[name] ?? '').trim().toLowerCase() === 'off'
 
-/** A decision as the platform's hook output (null: nothing to print). */
-export function enforce(adapter: PlatformAdapter, action: Action, message: string): Obj | null {
+/** A decision as the platform's hook output (null: nothing to print). `event` is the hook it answers:
+ *  a note for the model goes where that event's output takes one. */
+export function enforce(adapter: PlatformAdapter, action: Action, message: string, event: HookEvent = 'prompt'): Obj | null {
   switch (action) {
     case 'allow':
       return null
     case 'warn':
       return adapter.notify(message)
     case 'context':
-      return adapter.addContext(message) ?? adapter.notify(message)
+      return adapter.addContext(message, event) ?? adapter.notify(message)
     case 'ask':
       return adapter.askTool(message) ??
         adapter.denyTool(`${message} Ask the user to confirm before doing this; if they agree, try again.`)

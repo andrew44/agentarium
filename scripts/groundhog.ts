@@ -22,15 +22,15 @@
  *      AGENTARIUM_GROUNDHOG_FAILS (failures of one command in a row, 3).
  * Bypass for one command: append `# groundhog-ok`. Always exits 0; a crash never blocks a call.
  */
-import { findTranscript } from './coach.ts'
-import { defaultDbPath } from '../agentarium/config.ts'
+import type { Decision, HookHandler } from '../agentarium/core/index.ts'
 import * as currency from '../agentarium/engine/currency.ts'
 import { withDb } from '../agentarium/engine/db.ts'
-import * as events from '../agentarium/engine/events.ts'
 import { DEFAULTS, detect, type Loop, type Options } from '../agentarium/engine/loops.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 import * as trace from '../agentarium/engine/trace.ts'
-import { getAdapter, premiumBilled } from '../agentarium/platform/registry.ts'
-import { argValue, asDict, errText, first, isMain, isObj, logErr, readPayload, type Obj } from '../agentarium/util.ts'
+import { premiumBilled } from '../agentarium/platform/registry.ts'
+import { argValue, isMain, type Obj } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
 const TAIL_BYTES = 3 * 1024 * 1024        // loops are recent: the last 3 MB of a transcript is plenty
 
@@ -69,56 +69,48 @@ function copilotLoop(dbPath: string, sid: string, name: string, args: Obj, o: Op
       'The result will be the same. Use the earlier result, or try something different.' }
 }
 
-function hook(source: string): void {
-  const mode = (process.env.AGENTARIUM_GROUNDHOG ?? 'block').trim().toLowerCase()
-  if (mode === 'off') return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const adapter = getAdapter(source)
-    const sid = adapter.sessionId(payload)
-    const name = String(first(payload, ['tool_name', 'toolName'], '') || '')
-    if (!name) return
-    const input = isObj(payload.tool_input) ? payload.tool_input : asDict(first(payload, ['toolArgs', 'toolInput'], {}))
-    if (/#\s*groundhog-ok\b/.test(String(input.command ?? ''))) return
-    const o = options()
-    let loop: Loop | null
-    const path = first(payload, ['transcript_path', 'transcriptPath'])
-    if (premiumBilled(source)) loop = copilotLoop(dbPath, sid, name, input, o)    // VS Code's transcript_path isn't Claude JSONL
-    else if (path) loop = detect(trace.parse(String(path), { tail: TAIL_BYTES }), { name, input }, o)
-    else return
-    if (!loop) return
-    const seen = history(dbPath, sid, loop.key)
-    const [, symbol, rate] = currency.current()
-    const spent = loop.usd ? ` That loop has cost about ${currency.formatMoney(loop.usd * rate, symbol)} so far.` : ''
-    const bypass = name === 'Bash' ? ' (If this really must run again, add `# groundhog-ok` to the command.)' : ''
-    let action: string
-    let out: Obj | null = null
-    if (mode === 'warn') {
-      if (seen.warned) return
-      action = 'warned'
-      out = adapter.notify(loop.reason + spent)
-    } else if (!seen.denied || (mode !== 'interrupt' && seen.denied < 2)) {
-      action = 'denied'
-      out = adapter.denyTool(loop.reason + spent + bypass)
-    } else if (mode === 'interrupt' && !seen.interrupted) {
-      action = 'interrupted'
-      out = adapter.interrupt(`groundhog stopped the turn: the agent kept going round in circles (${loop.rule.replace('_', ' ')}).${spent} ` +
-        'Give it a new direction, or tell it to carry on.')
-    } else if (!seen.allowed) {
-      action = 'allowed'
-      out = adapter.notify(`groundhog: let a repeated call through after ${seen.denied} refusals (${loop.rule.replace('_', ' ')}).${spent} ` +
-        'If it is stuck, interrupt it and give it a new direction.')
-    } else {
-      return
-    }
-    events.log(dbPath, 'groundhog_events', { session_id: sid, source: adapter.name, tool: name, rule: loop.rule, loop_key: loop.key,
-      action, detail: loop.usd ? loop.usd.toFixed(2) : null })
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
-  } catch (e) {
-    logErr(dbPath, `groundhog\n${errText(e)}`)
+/** Pre-tool: refuse a call that repeats a loop; what happens if the agent carries on depends on the mode. */
+const guard: HookHandler = (input, ctx) => {
+  const mode = ctx.setting('AGENTARIUM_GROUNDHOG')
+  const name = input.toolName
+  if (mode === 'off' || !name) return
+  if (/#\s*groundhog-ok\b/.test(String(input.toolInput.command ?? ''))) return
+  const o = options()
+  let loop: Loop | null
+  if (premiumBilled(input.platform)) loop = copilotLoop(ctx.dbPath, input.sessionId, name, input.toolInput, o)   // VS Code's transcript_path isn't Claude JSONL
+  else if (input.transcript) loop = detect(trace.parse(input.transcript, { tail: TAIL_BYTES }), { name, input: input.toolInput }, o)
+  else return
+  if (!loop) return
+  const seen = history(ctx.dbPath, input.sessionId, loop.key)
+  const [, symbol, rate] = currency.current()
+  const spent = loop.usd ? ` That loop has cost about ${currency.formatMoney(loop.usd * rate, symbol)} so far.` : ''
+  const bypass = name === 'Bash' ? ' (If this really must run again, add `# groundhog-ok` to the command.)' : ''
+  const rule = loop.rule.replace('_', ' ')
+  let action: string
+  let decision: Decision
+  if (mode === 'warn') {
+    if (seen.warned) return
+    action = 'warned'
+    decision = { action: 'warn', message: loop.reason + spent }
+  } else if (!seen.denied || (mode !== 'interrupt' && seen.denied < 2)) {
+    action = 'denied'
+    decision = { action: 'deny', message: loop.reason + spent + bypass }
+  } else if (mode === 'interrupt' && !seen.interrupted) {
+    action = 'interrupted'
+    decision = { action: 'interrupt', message: `groundhog stopped the turn: the agent kept going round in circles (${rule}).${spent} ` +
+      'Give it a new direction, or tell it to carry on.' }
+  } else if (!seen.allowed) {
+    action = 'allowed'
+    decision = { action: 'warn', message: `groundhog: let a repeated call through after ${seen.denied} refusals (${rule}).${spent} ` +
+      'If it is stuck, interrupt it and give it a new direction.' }
+  } else {
+    return
   }
+  ctx.record('groundhog_events', { tool: name, rule: loop.rule, loop_key: loop.key, action, detail: loop.usd ? loop.usd.toFixed(2) : null })
+  return decision
 }
+
+export const hooks = { guard }
 
 /** Every loop a finished session got into, as if groundhog had been watching. */
 export function replay(t: trace.Trace, o: Options = DEFAULTS): (Loop & { at: number })[] {
@@ -133,11 +125,8 @@ export function replay(t: trace.Trace, o: Options = DEFAULTS): (Loop & { at: num
   return [...found.values()].sort((a, b) => b.usd - a.usd)
 }
 
-export function main(args: string[]): number {
-  if (args[0] !== 'check') {
-    hook(args[0] ?? 'claude-code')
-    return 0
-  }
+export async function main(args: string[]): Promise<number> {
+  if (args[0] !== 'check') return hook('groundhog', 'guard', args[0] ?? 'claude-code', { hooks })
   const p = findTranscript({ transcript: argValue(args, '--transcript'), session: argValue(args, '--session') })
   if (!p) {
     process.stderr.write('No transcript found. Pass --transcript <file.jsonl> or --session <id>.\n')
@@ -158,4 +147,4 @@ export function main(args: string[]): number {
   return 0
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

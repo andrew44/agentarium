@@ -9,13 +9,12 @@ Everything you need to get agentarium running, from the one-minute install to te
 - [Claude Code: install the plugin](#claude-code-install-the-plugin) (recommended)
 - [The one-line installer](#the-one-line-installer) (Copilot CLI, no Node.js, or the `agentarium` command)
 - [Install pieces individually](#install-pieces-individually)
-- [Where do you use Claude Code?](#where-do-you-use-claude-code): terminal, desktop app, web
+- [Terminal, desktop app or web](#terminal-desktop-app-or-web)
 - [GitHub Copilot CLI](#github-copilot-cli)
 - [The GitHub Copilot app](#the-github-copilot-app) (desktop)
 - [Copilot in VS Code](#copilot-in-vs-code)
 - [Requirements](#requirements)
 - [Update, remove or check](#update-remove-or-check)
-- [Moving from tokenomics](#moving-from-tokenomics)
 - [Other ways to install](#other-ways-to-install-for-developers)
 - [Troubleshooting](#troubleshooting)
 
@@ -101,7 +100,7 @@ irm https://raw.githubusercontent.com/andrew44/agentarium/main/install.ps1 | iex
 
 Then restart Claude Code or Copilot CLI. That's it.
 
-**No Claude Code or Copilot CLI yet?** The installer adds agentarium to the assistants it finds, so install at least one first: [Claude Code](https://code.claude.com/docs/en/setup) or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli). Then run the line above again.
+**Without Claude Code or Copilot CLI.** The installer adds agentarium to the assistants it finds, so install at least one first: [Claude Code](https://code.claude.com/docs/en/setup) or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli). Then run the line above again.
 
 How to open a terminal: on a **Mac** press `Cmd + Space`, type `Terminal`, press Enter. On **Windows** click Start, type `PowerShell`, press Enter.
 
@@ -132,7 +131,6 @@ It's safe to run again, and every run ends with the latest version: it downloads
 | `agentarium update` | Downloads the latest version and updates the plugins and status line |
 | `agentarium uninstall` | Removes the plugins, status line and command (keeps your data; `--purge` deletes it too) |
 | `agentarium --version` | The version installed |
-| `agentarium import` | Brings a tokenomics install's history and settings over (`--dry-run` first; see [Moving from tokenomics](#moving-from-tokenomics)) |
 | `agentarium bang-for-buck`, `split-the-bill` ... | Runs a helper by name. Each also answers to its name as one word, the way its setting spells it (`bangforbuck`, `splitthebill`, `coldsnap` ...) |
 
 > **Windows:** the commands below work as they are in PowerShell, as long as `node` is on your PATH (the installer's private copy isn't; use the `agentarium` command instead).
@@ -189,7 +187,7 @@ How to open a terminal: on a **Mac** press `Cmd + Space`, type `Terminal`, press
 
 ---
 
-## Where do you use Claude Code?
+## Terminal, desktop app or web
 
 ```mermaid
 flowchart TD
@@ -211,7 +209,7 @@ Works in **local** and **SSH** sessions (not cloud sessions).
 2. Click **+** next to the prompt box, then **Add plugins**. Add the marketplace `andrew44/agentarium` and install **agentarium**.
 3. Use the same menu (**Plugins**, then **Manage plugins**) to switch it on or off later. Anything you install in the terminal shows up here too, and vice versa.
 
-Just want the coach in the desktop app? `npx skills@latest add andrew44/agentarium --skill coach -g`.
+For only the coach in the desktop app: `npx skills@latest add andrew44/agentarium --skill coach -g`.
 
 ### Web (claude.ai/code)
 
@@ -319,7 +317,7 @@ Reload the window afterwards. If `code` isn't on your PATH, the command leaves `
 
 | You want... | You need |
 |---|---|
-| The plugin, status line or dashboard | **Node.js 22.18+**. It runs the TypeScript directly, with built-in modules only: no packages, no build step, ever. The installers get it for you if it's missing. |
+| The plugin, status line or dashboard | **Node.js 22.18+**. It compiles agentarium's TypeScript itself (the launcher keeps each file's compiled JavaScript in `~/.agentarium/cache/js`), with built-in modules only: no packages, nothing to build. The installers get it for you if it's missing. |
 | To work on agentarium itself | **TypeScript** and `@types/node` (dev dependencies: `npm install`, then `npm run typecheck`). Not needed to use it. |
 | Skills via `npx skills` | Node.js |
 | Any of it | [Claude Code](https://code.claude.com/docs/en/setup) and/or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli) |
@@ -336,26 +334,6 @@ Reload the window afterwards. If `code` isn't on your PATH, the command leaves `
 | Update or remove the status line | It updates itself with the plugin (or `agentarium update`). `agentarium statusline --uninstall claude` or `/agentarium:statusline uninstall` removes it; `agentarium statusline --status` shows where it's installed. |
 | Update or remove skills installed with `npx` | `npx skills update` or `npx skills remove coach`. `npx skills list` shows what's installed. |
 | Install for a whole team | See [For a team](#for-a-team). |
-
-## Moving from tokenomics
-
-agentarium is what tokenomics became, renamed and started again at 0.0.1. Your history and settings come with you:
-
-1. **Install agentarium** as above. With the one-line installer, `agentarium setup` brings tokenomics's history and settings over by itself the first time it runs.
-2. **Bring the history over** otherwise: `agentarium import` (`--dry-run` shows what it would do first). Without the command, run the same thing from the plugin: `sh "<plugin folder>/scripts/run.sh" import.ts`; the first session start after installing prints that path for you.
-3. **Remove tokenomics**: `/plugin uninstall tokenomics@tokenomics` (or `tokenomics uninstall` if you used its installer, without `--purge` if you want to keep its folder). With both installed, both run every hook, and every prompt is checked twice.
-
-What comes over, into `~/.agentarium`, with tokenomics's own files left exactly as they are:
-
-| From `~/.tokenomics` | To `~/.agentarium` |
-|---|---|
-| `spendlens.db`: every session, cost and guard event | added to `till.db` in one transaction, read from a consistent copy (safe while tokenomics is running). The file is never replaced and nothing in it is changed or removed: agentarium's own sessions stay, the older history goes in ahead of them, and running it again adds only what tokenomics recorded since. A copy of `till.db` as it was goes into `backups/` first. |
-| `config.json`: the profile, per-folder profiles and settings | merged into `config.json`, with `TOKENOMICS_` names as `AGENTARIUM_` ones; a value agentarium already has is kept |
-| `statusline.json`, `router.json`, `providers.json`, `plans.json` and pennywise's learned thresholds and eval misses | merged the same way (pennywise's files as `sommelier_learned.json` and `sommelier_eval.json`) |
-| `TOKENOMICS_*` settings in your shell or in Claude Code's `settings.json` `"env"` | `config.json` `"settings"`, where agentarium reads them (agentarium doesn't read `TOKENOMICS_` variables; an `AGENTARIUM_` one still wins over the file) |
-| the status line, if it runs tokenomics's copy | agentarium's copy (also done by itself at the first session start) |
-
-The names that changed: the plugin is `agentarium@agentarium` from `andrew44/agentarium`, the command is `agentarium`, settings start `AGENTARIUM_`, the data folder is `~/.agentarium`, **spendlens** is now **till** (its database `till.db`), **pennywise** is now **sommelier** (settings `AGENTARIUM_SOMMELIER*`, the `agentarium sommelier` command, and its history in `sommelier_events`; the import moves all three over), the pane is `/agentarium-pane` and the VS Code hook file `.github/hooks/agentarium.json` (run `agentarium vscode` again in each workspace, and `agentarium vscode --status-bar` for the status bar item). A waistline baseline keeps working under its old file name; `--baseline` takes any path.
 
 ### Update isn't showing up
 
@@ -406,6 +384,9 @@ To host your own copy for a team, push the folder to your own Git repo and use `
 | No pane or band row in the GitHub Copilot app | Neither can show there: a Claude Code mod draws them, and Copilot runs no mods. `agentarium copilot --window` opens a small window to keep beside the app. |
 | Copilot's numbers don't show in VS Code's status bar | Run `agentarium vscode --status-bar` again and reload the window. Hover the item: if it says it couldn't read the numbers, check `agentarium statusline --status`. Right-click the status bar to check **agentarium: Copilot premium requests** isn't hidden. |
 | Odd characters in the status line | Use `--ascii`, or set `NO_COLOR=1` for no colours. |
+| A setting seems to do nothing | Run `agentarium mods check`: it names a value the setting doesn't take and a name nothing reads (a typo), and what is used instead. |
+| Every prompt or tool call feels slow | `agentarium doctor` shows each event's median time and the helper that costs most; `AGENTARIUM_CONTROLLER_SKIP=<helper>` leaves one out. Set `AGENTARIUM_DEBUG=1` to see what each hook did, on stderr (`claude --debug`). |
+| A hook error after editing agentarium's code | The launcher recompiles a changed file on its next run. If you suspect the cache, `AGENTARIUM_COMPILE_CACHE=off` runs without it, and deleting `~/.agentarium/cache/js` is always safe. |
 
 ---
 

@@ -1,10 +1,10 @@
 /**
  * Shared test helpers. Importing this first gives the whole test process a throwaway HOME,
  * AGENTARIUM_HOME and AGENTARIUM_DB, so no test ever touches the real ~/.agentarium, and drops any
- * TOKENOMICS_* settings (import.ts reads them), so a tokenomics install never leaks in either.
+ * AGENTARIUM_* setting from the environment it was started in.
  */
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -14,7 +14,7 @@ export const ROOT = join(import.meta.dirname, '..')
 export const SCRIPTS = join(ROOT, 'scripts')
 
 const sandbox = mkdtempSync(join(tmpdir(), 'agentarium-test-'))
-const ours = (k: string) => k.startsWith('AGENTARIUM_') || k.startsWith('TOKENOMICS_')
+const ours = (k: string) => k.startsWith('AGENTARIUM_')
 for (const k of Object.keys(process.env)) if (ours(k)) delete process.env[k]
 process.env.HOME = sandbox
 process.env.USERPROFILE = sandbox
@@ -159,4 +159,20 @@ exit 0
 `)
   chmodSync(path, 0o755)
   return path
+}
+
+/** Is mod `id` wired to `event` on `platform` (with handler `run`, when given)? The catalogue is the wiring
+ *  now (scripts/mods.ts); the hook files are generated from it and checked by `build.ts hooks --check`. */
+export async function subscribed(id: string, event: string, platform: string, run?: string): Promise<boolean> {
+  const { MODS } = await import('../scripts/mods.ts')
+  const mod = MODS.find((m) => m.id === id)
+  return Boolean(mod?.hooks.some((h) => h.event === event && (run === undefined || h.run === run) &&
+    (h.platforms === 'all' || (h.platforms as readonly string[]).includes(platform))))
+}
+
+/** The commands a platform's hook file runs, as `script args` (the part after run.sh or launch.mjs). */
+export function hookCommands(file: 'hooks/hooks.json' | 'copilot-hooks.json' | 'vscode-hooks.json'): string[] {
+  const cfg = JSON.parse(readFileSync(join(ROOT, file), 'utf8'))
+  const all: string[] = Object.values(cfg.hooks).flatMap((arms: any) => arms.flatMap((a: any) => (a.hooks ?? [a]).map((h: any) => h.command ?? h.bash)))
+  return all.map((c) => c.split(/run\.sh"?\s+/)[1] ?? c)
 }

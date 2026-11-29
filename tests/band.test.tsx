@@ -33,7 +33,8 @@ test('the band shows the status line in the desktop and mobile apps', async ($, 
     expect((await ui.find({ type: 'Text', text: /spent · est\./ }))).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /^02:00$/ }))).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /cache cooling/ }))).toBeDefined()
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(2)               // the context bar, the cache ring
+    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(4)               // the mark, the context bar, the cache ring, the health dot
+    expect((await ui.find({ type: 'Text', text: /^worth a look$/ }))).toBeDefined()   // 80% context: amber
     await ui.unmount()
   }
 })

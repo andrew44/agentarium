@@ -22,33 +22,33 @@
  * AGENTARIUM_LLM, AGENTARIUM_LLM_URL, AGENTARIUM_LLM_KEY, AGENTARIUM_LLM_MODEL, AGENTARIUM_LLM_TIMEOUT.
  * See docs/configuration.md.
  */
-import { defaultDbPath, loadSettings } from '../agentarium/config.ts'
+import { loadSettings } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
 import * as session from '../agentarium/engine/session.ts'
-import { getAdapter, report } from '../agentarium/platform/registry.ts'
+import { report } from '../agentarium/platform/registry.ts'
 import { TelemetryEngine } from '../agentarium/services/index.ts'
-import { errText, isMain, logErr, readPayload } from '../agentarium/util.ts'
+import { isMain } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
-export async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
+/** The three recording modes. Every run also hands the event to the TelemetryEngine. */
+const recorder = (mode: 'prompt' | 'tool' | 'finalize'): HookHandler => async (input, ctx) => {
+  const settings = loadSettings()
+  if (mode === 'finalize') await session.finalize(ctx.adapter, input.payload, settings)
+  else if (mode === 'tool') session.recordTool(ctx.adapter, input.payload, settings)
+  else session.recordPrompt(ctx.adapter, input.payload, settings)
+  TelemetryEngine.ingest(ctx.adapter, input.payload, mode, settings.dbPath)     // the shared event, for every platform
+}
+
+export const hooks = { prompt: recorder('prompt'), tool: recorder('tool'), finalize: recorder('finalize') }
+
+export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
   const mode = argv[0] ?? 'prompt'
   const source = argv[1] ?? 'claude-code'
-  try {
-    if (mode === 'capabilities') {
-      process.stdout.write(JSON.stringify(report(), null, 2) + '\n')
-      return
-    }
-    const payload = readPayload()
-    const settings = loadSettings()
-    const adapter = getAdapter(source)
-    if (mode === 'finalize') await session.finalize(adapter, payload, settings)
-    else if (mode === 'tool') session.recordTool(adapter, payload, settings)
-    else session.recordPrompt(adapter, payload, settings)
-    TelemetryEngine.ingest(adapter, payload, mode, settings.dbPath)     // the shared event, for every platform
-  } catch (e) {
-    logErr(defaultDbPath(), `till\n${errText(e)}`)
+  if (mode === 'capabilities') {
+    process.stdout.write(JSON.stringify(report(), null, 2) + '\n')
+    return 0
   }
+  return hook('till', mode === 'finalize' || mode === 'tool' ? mode : 'prompt', source, { hooks })
 }
 
-if (isMain(import.meta.url)) {
-  await main()
-  process.exitCode = 0
-}
+if (isMain(import.meta.url)) process.exitCode = await main()

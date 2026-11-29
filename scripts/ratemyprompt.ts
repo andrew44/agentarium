@@ -21,10 +21,10 @@
  */
 import { readFileSync } from 'node:fs'
 
-import { findTranscript } from './coach.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { rate, type Rating } from '../agentarium/engine/promptscore.ts'
 import { argValue, isMain, readStdin } from '../agentarium/util.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 import { write } from './common.ts'
 
 // a prompt asking for the rating is not the one to rate

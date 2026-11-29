@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * agentarium / split-the-bill: who or what is consuming the budget? AI spend split the way engineering
- * managers and finance teams ask about it, not just OPEX / CAPEX:
+ * managers and finance teams ask about it, as well as OPEX / CAPEX:
  *
  *   project      the repository (or folder) the work was in
  *   developer    who did it (AGENTARIUM_DEVELOPER, else the computer's user name; never an email)

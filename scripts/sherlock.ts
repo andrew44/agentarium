@@ -15,14 +15,16 @@
  */
 import { basename } from 'node:path'
 
-import { findTranscript } from './coach.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
 import * as currency from '../agentarium/engine/currency.ts'
 import * as events from '../agentarium/engine/events.ts'
 import { investigate, type Investigation } from '../agentarium/engine/forensics.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { premiumBilled } from '../agentarium/platform/registry.ts'
 import { argValue, errText, first, fmt, isMain, logErr, readPayload, type Obj } from '../agentarium/util.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
+import { hook } from './mods.ts'
 
 const KIND_NAMES: Record<string, string> = {
   repeated_read: 'Repeated file reads', redundant_call: 'Redundant tool calls', repeated_search: 'Searches returning the same thing',
@@ -57,27 +59,20 @@ export function markdown(r: Obj, money: [string, string, number] = currency.curr
   return L.join('\n')
 }
 
-function hook(source: string): void {
-  if ((process.env.AGENTARIUM_SHERLOCK ?? '').trim().toLowerCase() === 'off' || premiumBilled(source)) return
-  try {
-    const payload = readPayload()
-    const path = first(payload, ['transcript_path', 'transcriptPath'])
-    if (!path) return
-    const r = analyse(String(path))
-    if (!r.tool_calls) return
-    const top = r.findings[0]
-    events.log(defaultDbPath(), 'sherlock_events', { session_id: first(payload, ['session_id', 'sessionId'], r.session_id),
-      wasted_usd: r.wasted_usd, session_usd: r.session_cost_usd, findings: r.findings.length, top_kind: top?.kind ?? null })
-  } catch (e) {
-    logErr(defaultDbPath(), `sherlock\n${errText(e)}`)
-  }
+/** Session end: the session's costed waste, as one row of sherlock_events. */
+const log: HookHandler = (input, ctx) => {
+  if (ctx.setting('AGENTARIUM_SHERLOCK') === 'off' || premiumBilled(input.platform) || !input.transcript) return
+  const r = analyse(input.transcript)
+  if (!r.tool_calls) return
+  const top = r.findings[0]
+  ctx.record('sherlock_events', { session_id: first(input.payload, ['session_id', 'sessionId'], r.session_id),
+    wasted_usd: r.wasted_usd, session_usd: r.session_cost_usd, findings: r.findings.length, top_kind: top?.kind ?? null })
 }
 
-export function main(args: string[]): number {
-  if (args[0] === 'log') {
-    hook(args[1] ?? 'claude-code')
-    return 0
-  }
+export const hooks = { log }
+
+export async function main(args: string[]): Promise<number> {
+  if (args[0] === 'log') return hook('sherlock', 'log', args[1] ?? 'claude-code', { hooks })
   const p = findTranscript({ transcript: argValue(args, '--transcript'), session: argValue(args, '--session') })
   if (!p) {
     process.stderr.write('No transcript found. Pass --transcript <file.jsonl> or --session <id>.\n')
@@ -88,4 +83,4 @@ export function main(args: string[]): number {
   return 0
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

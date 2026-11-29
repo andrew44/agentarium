@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
-import { ROOT, runScript, useTemp, type TempEnv } from './helpers.ts'
+import { ROOT, runScript, useTemp, type TempEnv, subscribed } from './helpers.ts'
 
 import * as bangforbuck from '../scripts/bangforbuck.ts'
 import * as groundhogScript from '../scripts/groundhog.ts'
@@ -507,14 +507,15 @@ describe('tastetest', () => {
 })
 
 describe('wiring', () => {
-  test('every new hook script is registered through the launcher, and the cli knows the tools', () => {
-    const cc = readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')
-    for (const s of ['groundhog.ts claude-code', 'haggle.ts guard', 'haggle.ts settle', 'haggle.ts close',
-      'bangforbuck.ts record', 'sherlock.ts log', 'waistline.ts nudge']) {
-      assert.ok(cc.includes(`run.sh\\" ${s}`), s)
+  test('every new hook script is registered through the launcher, and the cli knows the tools', async () => {
+    for (const [id, event, run] of [['groundhog', 'tool_call', 'guard'], ['haggle', 'tool_call', 'guard'], ['haggle', 'turn_end', 'settle'],
+      ['haggle', 'session_end', 'close'], ['haggle', 'prompt', 'prompt'], ['bangforbuck', 'turn_end', 'record'], ['sherlock', 'session_end', 'log'],
+      ['waistline', 'session_start', 'nudge']]) {
+      assert.ok(await subscribed(id, event, 'claude-code', run), `${id} ${run}`)
     }
-    assert.ok(readFileSync(join(ROOT, 'scripts', 'controller.ts'), 'utf8').includes("import('./haggle.ts')).main(['prompt'"))          // prompt time: via the controller
-    assert.ok(readFileSync(join(ROOT, 'copilot-hooks.json'), 'utf8').includes('groundhog.ts copilot'))
+    assert.ok(await subscribed('groundhog', 'tool_call', 'copilot', 'guard'))
+    const cc = readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')
+    for (const event of ['tool_call', 'turn_end', 'session_end', 'session_start']) assert.ok(cc.includes(`run.sh\\" controller.ts ${event} claude-code`), event)
     for (const skill of ['bang-for-buck', 'waistline', 'sherlock', 'taste-test', 'haggle', 'spring-clean', 'groundhog']) {
       const md = readFileSync(join(ROOT, 'skills', skill, 'SKILL.md'), 'utf8')
       assert.match(md, new RegExp(`^---\\nname: ${skill}\\n`), skill)

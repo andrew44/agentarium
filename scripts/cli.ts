@@ -46,6 +46,8 @@
  *   agentarium receipt [...]      what the AI work on this branch cost (--trailer for a commit, --markdown for a PR)
  *   agentarium dry-run [...]      what a skill, plugin or MCP server will cost before you install it
  *   agentarium rate-my-prompt "prompt"  a prompt scored out of 10 for what it will cost (--last; alias: judge)
+ *   agentarium mods [check]       every helper that runs as a hook: its events and platforms; check validates
+ *                                 the catalogue and the AGENTARIUM_* settings in effect (typos included)
  *   (a hyphenated name also works as one word, the way its setting spells it: bangforbuck, coldsnap ...)
  *
  * Signature features: value-meter (bang-for-buck), agent-forensics (sherlock), quality-gate (taste-test).
@@ -53,8 +55,6 @@
  *   agentarium update             fetch the latest version and refresh everything
  *   agentarium uninstall [--purge]  remove it all (--purge also deletes your recorded data)
  *   agentarium setup              (re)do the setup the installer does; idempotent
- *   agentarium import             bring a tokenomics install's history and settings over (--dry-run first;
- *                                 setup does it by itself the first time)
  *
  * Setup does, for each assistant it finds on this computer:
  *   Claude Code  -> adds the plugin, or updates it to the latest (skills + hooks + its row in the apps'
@@ -76,12 +76,13 @@ import { basename, delimiter, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { defaultDbPath } from '../agentarium/config.ts'
+import { checkSettings } from '../agentarium/core/index.ts'
 import { versionNumber } from '../agentarium/engine/backup.ts'
 import { VERSION } from '../agentarium/index.ts'
 import { configFile, FILLED, PROFILES, resolve as resolveProfile } from '../agentarium/profile.ts'
 import * as statusline from './statusline.ts'
 import * as controller from './controller.ts'
-import * as importer from './import.ts'
+import { declaredSettings } from './mods.ts'
 
 const HERE = import.meta.dirname
 const SELF = fileURLToPath(import.meta.url)
@@ -163,14 +164,15 @@ function exec(cmd: string[], quiet = true): { ok: boolean, stdout: string } | nu
 /** Run a command; true on success. */
 const run = (cmd: string[], quiet = true): boolean => exec(cmd, quiet)?.ok ?? false
 
+/** Run a helper through the launcher, so its compiled JavaScript is reused (scripts/launch.mjs). */
 function script(name: string, ...args: string[]): number {
-  const p = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, name), ...args], { stdio: ['ignore', 'inherit', 'inherit'] })
+  const p = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, 'launch.mjs'), name, ...args], { stdio: ['ignore', 'inherit', 'inherit'] })
   return p.status ?? 1
 }
 
 /** script(), with stdin passed through, for a helper that reads what is piped into it (`colander strain`). */
 function piped(name: string, ...args: string[]): number {
-  const p = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, name), ...args], { stdio: 'inherit' })
+  const p = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, 'launch.mjs'), name, ...args], { stdio: 'inherit' })
   return p.status ?? 1
 }
 
@@ -430,14 +432,7 @@ function setup(args: string[]): number {
       say(`  ✓ ${c}: status bar item updated to ${VERSION}`)
     }
   }
-  // agentarium was tokenomics until 0.0.1: an install of it comes over once (its own files untouched)
-  if (importer.found() && !importer.imported()) {
-    try {
-      for (const line of importer.summary(importer.bringOver())) say(`  ${line}`)
-    } catch (e) {
-      say(`  ! tokenomics: couldn't bring its history over (${e instanceof Error ? e.message : e}). Try again with: agentarium import`)
-    }
-  }
+
   rememberNode()
   const [path, newTerminal] = installLauncher()
   say(`  ✓ 'agentarium' command: ${path}`)
@@ -820,16 +815,17 @@ function overview(): number {
   for (const line of String(status.stdout ?? '').split('\n')) if (line.trim()) say(`  ${line}`)   // in line with the rows around it
   const db = defaultDbPath()
   say(`  data         ${existsSync(db) ? db : 'nothing recorded yet'}`)
-  if (statusline.tokenomicsPluginOn()) say('  tokenomics   still installed, so every prompt is checked twice: claude plugin uninstall tokenomics@tokenomics')
-  else if (importer.found() && !importer.imported()) say(`  tokenomics   its history is in ${importer.tokenomicsHome()}: agentarium import brings it over`)
   for (const line of controller.latencyLines(controller.latency(db))) say(line)
+  const problems = checkSettings(declaredSettings())
+  if (!problems.length) say('  settings     every AGENTARIUM_* setting in effect is valid')
+  for (const p of problems) say(`  settings     ${p.env}=${p.value}: ${p.problem}; using ${p.using}`)
   say('')
   say('Commands: dashboard [--demo] · report · bang-for-buck · waistline · sherlock · taste-test · haggle · spring-clean · groundhog')
   say('          split-the-bill · bazaar · blinkers · crystal-ball · deadwood · pack-light · ballast · waffle')
   say('          cold-snap · parrot · all-you-can-eat · fishingrod · cache-buster · too-many-cooks · diet sizes · colander')
-  say('          receipt · dry-run · rate-my-prompt (judge)')
+  say('          receipt · dry-run · rate-my-prompt (judge) · mods [check]')
   say('          statusline · router (on · off · status · learn · eval) · profile · audit · doggybag · vscode')
-  say('          update · uninstall · setup · import')
+  say('          update · uninstall · setup')
   return 0
 }
 
@@ -862,6 +858,7 @@ const TOOLS: Record<string, [string, string[], string[]]> = {
   receipt: ['receipt.ts', [], []],
   'dry-run': ['dryrun.ts', [], []],
   'rate-my-prompt': ['ratemyprompt.ts', [], []],
+  mods: ['mods.ts', ['check'], []],
   judge: ['ratemyprompt.ts', [], []],
   // the signature features, by what they do
   'value-meter': ['bangforbuck.ts', ['report', 'session', 'mark', 'ingest'], ['report']],
@@ -921,7 +918,6 @@ export async function main(argv: string[]): Promise<number> {
     return script('sommelier.ts', ...rest)
   }
   if (cmd === 'doggybag') return script('doggybag.ts', 'write', ...rest)
-  if (cmd === 'import') return script('import.ts', ...rest)
   if (cmd === 'audit') return script('audit.ts', ...rest)
   if (cmd === 'copilot') return copilotCmd(rest)
   if (cmd === 'vscode') return vscodeCmd(rest)

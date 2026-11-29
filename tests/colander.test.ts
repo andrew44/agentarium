@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync,
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
-import { ROOT, runScript, useTemp, writeTranscript, type TempEnv } from './helpers.ts'
+import { ROOT, runScript, useTemp, writeTranscript, type TempEnv, subscribed } from './helpers.ts'
 
 import * as hook from '../scripts/colander.ts'
 import * as colander from '../agentarium/engine/colander.ts'
@@ -292,10 +292,13 @@ describe('colander: the hook', () => {
     if (!rep.empty) assert.equal(rep.helpers.colander.strained, 1)
   })
 
-  test('is registered for Claude Code and Copilot CLI', () => {
+  test('is registered for Claude Code and Copilot CLI', async () => {
+    assert.ok(await subscribed('colander', 'tool_result', 'claude-code', 'strain'))
+    assert.ok(await subscribed('colander', 'tool_result', 'copilot', 'strain'))
+    assert.ok(!(await subscribed('colander', 'tool_result', 'vscode')), 'VS Code cannot rewrite a result')
     const hooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks.PostToolUse
-    assert.ok(hooks.some((g: any) => g.matcher === 'Bash' && g.hooks.some((h: any) => h.command.endsWith('colander.ts claude-code'))))
+    assert.ok(hooks.some((g: any) => /\bBash\b/.test(g.matcher) && g.hooks.some((h: any) => h.command.endsWith('controller.ts tool_result claude-code'))))
     const cp = JSON.parse(readFileSync(join(ROOT, 'copilot-hooks.json'), 'utf8')).hooks.postToolUse
-    assert.ok(cp.some((h: any) => h.bash === 'sh scripts/run.sh colander.ts copilot' && h.powershell.includes('scripts\\colander.ts copilot')))
+    assert.ok(cp.some((h: any) => h.bash === 'sh scripts/run.sh controller.ts tool_result copilot' && h.powershell.includes('scripts\\launch.mjs controller.ts tool_result copilot')))
   })
 })

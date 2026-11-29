@@ -23,16 +23,17 @@
  *      to go ahead) | off, AGENTARIUM_BALLAST_MIN_TOKENS (default 60000).
  * Always exits 0; a crash never blocks a prompt.
  */
-import { findTranscript } from './coach.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
 import { carry, lastContext, readCostUsd, stepsPerPrompt, topicShift } from '../agentarium/engine/ballast.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
 import * as trace from '../agentarium/engine/trace.ts'
-import { getAdapter } from '../agentarium/platform/registry.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
-import { argValue, errText, first, isMain, logErr, readPayload, type Obj } from '../agentarium/util.ts'
+import { argValue, isMain, type Obj } from '../agentarium/util.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 import { useCurrency, write } from './common.ts'
+import { hook } from './mods.ts'
 
 const TAIL_BYTES = 2 * 1024 * 1024
 const minTokens = () => PolicyEngine.threshold('AGENTARIUM_BALLAST_MIN_TOKENS', 60_000, { min: 1000 })
@@ -78,29 +79,20 @@ export function decide(prompt: string, t: trace.Trace, history: { rule: string, 
   return null
 }
 
-function hook(source: string): void {
-  const mode = PolicyEngine.mode('AGENTARIUM_BALLAST', 'warn', ['warn', 'block', 'off'])
-  if (mode === 'off') return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const path = first(payload, ['transcript_path', 'transcriptPath'])
-    if (!path) return
-    const adapter = getAdapter(source)
-    const sid = adapter.sessionId(payload)
-    const prompt = String(first(payload, ['prompt', 'userPrompt'], '') || '')
-    const d = decide(prompt, trace.parse(String(path), { tail: TAIL_BYTES }), said(dbPath, sid))
-    if (!d) return
-    const action: PolicyEngine.Action = mode === 'block' ? 'block' : 'warn'
-    const lesson = lessons.teach(dbPath, d.rule === 'new_task' ? 'new-task' : 'heavy-context', { sessionId: sid, source: adapter.name })
-    const out = PolicyEngine.enforce(adapter, action, (mode === 'block' ? `${d.message} (Send the prompt again to go ahead as it is.)` : d.message) + lesson)
-    PolicyEngine.log(dbPath, 'ballast_events', { session_id: sid, source: adapter.name, rule: d.rule, ctx_tokens: d.ctx,
-      step_usd: Math.round(d.stepUsd * 1e6) / 1e6, band: d.band, action: PolicyEngine.effective(adapter, action) })
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
-  } catch (e) {
-    logErr(dbPath, `ballast\n${errText(e)}`)
-  }
+/** Prompt: a new task carrying the last one's context, or a heavy context, is flagged (or paused once). */
+const prompt: HookHandler = (input, ctx) => {
+  const mode = ctx.setting('AGENTARIUM_BALLAST')
+  if (mode === 'off' || !input.transcript) return
+  const d = decide(input.prompt, trace.parse(input.transcript, { tail: TAIL_BYTES }), said(ctx.dbPath, input.sessionId))
+  if (!d) return
+  const action = mode === 'block' ? 'block' : 'warn'
+  const lesson = lessons.teach(ctx.dbPath, d.rule === 'new_task' ? 'new-task' : 'heavy-context', { sessionId: input.sessionId, source: ctx.adapter.name })
+  ctx.record('ballast_events', { rule: d.rule, ctx_tokens: d.ctx, step_usd: Math.round(d.stepUsd * 1e6) / 1e6, band: d.band,
+    action: PolicyEngine.effective(ctx.adapter, action) })
+  return { action, message: (mode === 'block' ? `${d.message} (Send the prompt again to go ahead as it is.)` : d.message) + lesson }
 }
+
+export const hooks = { prompt }
 
 export function check(t: trace.Trace): Obj {
   const min = minTokens()
@@ -133,11 +125,8 @@ export function markdown(r: Obj): string {
   return L.join('\n')
 }
 
-export function main(args: string[]): number {
-  if (args[0] !== 'check') {
-    hook(args[0] ?? 'claude-code')
-    return 0
-  }
+export async function main(args: string[]): Promise<number> {
+  if (args[0] !== 'check') return hook('ballast', 'prompt', args[0] ?? 'claude-code', { hooks })
   if (!useCurrency(args)) return 2
   const p = findTranscript({ transcript: argValue(args, '--transcript'), session: argValue(args, '--session') })
   if (!p) {
@@ -149,4 +138,4 @@ export function main(args: string[]): number {
   return 0
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

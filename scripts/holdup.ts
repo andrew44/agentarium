@@ -27,15 +27,16 @@
  * Always exits 0; a crash never blocks a prompt.
  */
 import { defaultDbPath } from '../agentarium/config.ts'
+import type { Decision, HookContext, HookHandler, HookInput } from '../agentarium/core/index.ts'
 import { lastContext, stepsPerPrompt } from '../agentarium/engine/ballast.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import * as holdup from '../agentarium/engine/holdup.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { BILLING_ANTHROPIC_TOKENS, Capability } from '../agentarium/platform/capabilities.ts'
-import { getAdapter } from '../agentarium/platform/registry.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
-import { errText, first, isMain, logErr, readPayload, sha1, type Obj } from '../agentarium/util.ts'
+import { first, isMain, sha1, type Obj } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
 const TAIL_BYTES = 2 * 1024 * 1024
 export const minTokens = () => PolicyEngine.threshold('AGENTARIUM_HOLDUP_MIN_TOKENS', 10_000, { min: 500 })
@@ -67,32 +68,28 @@ function cost(payload: Obj, tokens: number): holdup.Price {
   return holdup.price(tokens, model, { ttl1h: last?.ttl1h, steps: t ? stepsPerPrompt(t) : 1 })
 }
 
-function hook(source: string): void {
+/** Prompt: pause (or flag) a huge paste, else a prompt too broad to start on. */
+const prompt: HookHandler = (input, ctx) => {
   const mode = PolicyEngine.mode('AGENTARIUM_HOLDUP', 'block', ['block', 'warn', 'off'])
   const broadMode = PolicyEngine.mode('AGENTARIUM_HOLDUP_BROAD', mode, ['block', 'warn', 'off'])
   if (mode === 'off' && broadMode === 'off') return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const prompt = String(first(payload, ['prompt', 'userPrompt'], '') || '')
-    const paste = mode === 'off' ? null : holdup.check(prompt, minTokens())
-    if (paste) return speak(paste, mode, source, payload, prompt, dbPath)
-    const broad = broadMode === 'off' ? null : holdup.tooBroad(prompt)
-    if (broad) speak(broad, broadMode, source, payload, prompt, dbPath)
-  } catch (e) {
-    logErr(dbPath, `holdup\n${errText(e)}`)
-  }
+  const paste = mode === 'off' ? null : holdup.check(input.prompt, minTokens())
+  if (paste) return speak(paste, mode, input, ctx)
+  const broad = broadMode === 'off' ? null : holdup.tooBroad(input.prompt)
+  if (broad) return speak(broad, broadMode, input, ctx)
 }
 
-/** Pause or warn about one finding, unless this exact prompt was paused before (then it goes ahead). */
-function speak(p: holdup.Paste | holdup.Broad, mode: string, source: string, payload: Obj, prompt: string, dbPath: string): void {
-  const adapter = getAdapter(source)
-  const sid = adapter.sessionId(payload)
-  const digest = sha1(prompt.trim())
+export const hooks = { prompt }
+
+function speak(p: holdup.Paste | holdup.Broad, mode: string, input: HookInput, ctx: HookContext): Decision | null {
+  const { adapter, dbPath } = ctx
+  const payload = input.payload
+  const sid = input.sessionId
+  const digest = sha1(input.prompt.trim())
   const row = { session_id: sid, source: adapter.name, kind: p.kind, est_tokens: p.tokens, lines: p.lines, prompt_sha: digest }
   if (pausedBefore(dbPath, sid, digest)) {
     PolicyEngine.log(dbPath, 'holdup_events', { ...row, usd: null, action: 'resent' })
-    return
+    return null
   }
   // a platform that can't pause a prompt gets the notice instead: never stricter than it can be
   const pause = mode === 'block' && adapter.supports(Capability.PROMPT_DECISION)
@@ -105,16 +102,14 @@ function speak(p: holdup.Paste | holdup.Broad, mode: string, source: string, pay
     ? holdup.broadMessage(p, { paused: pause }) + (tokenBilled ? lessons.teach(dbPath, 'big-task', { sessionId: sid, source: adapter.name }) : '')
     : holdup.message(p, { paused: pause, cost: price, money: fmt }) +
       (price ? lessons.teach(dbPath, 'big-paste', { sessionId: sid, source: adapter.name }) : '')
-  const action: PolicyEngine.Action = pause ? 'block' : 'warn'
-  const out = PolicyEngine.enforce(adapter, action, msg)
+  const action = pause ? 'block' : 'warn'
   PolicyEngine.log(dbPath, 'holdup_events', { ...row, usd: price ? Math.round(price.taskUsd * 1e6) / 1e6 : null,
     action: PolicyEngine.effective(adapter, action) })
-  if (out) process.stdout.write(JSON.stringify(out) + '\n')
+  return { action, message: msg }
 }
 
-export function main(args: string[]): number {
-  hook(args[0] ?? 'claude-code')
-  return 0
+export async function main(args: string[]): Promise<number> {
+  return hook('holdup', 'prompt', args[0] ?? 'claude-code', { hooks })
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

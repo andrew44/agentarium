@@ -24,15 +24,16 @@
 import { resolve } from 'node:path'
 
 import { defaultDbPath } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import { TABLES } from '../agentarium/engine/events.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
 import { commandName, corrections, instructionsText, normalise, phrases, repeats, type Phrase } from '../agentarium/engine/parrot.ts'
 import * as trace from '../agentarium/engine/trace.ts'
-import { getAdapter } from '../agentarium/platform/registry.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
-import { argValue, errText, first, isMain, logErr, now, readPayload, sha1, type Obj } from '../agentarium/util.ts'
+import { argValue, isMain, now, sha1, type Obj } from '../agentarium/util.ts'
 import { numArg, recentTranscripts, useCurrency, write } from './common.ts'
+import { hook } from './mods.ts'
 
 const minSessions = () => PolicyEngine.threshold('AGENTARIUM_PARROT_MIN', 3, { min: 2, max: 50 })
 const projectKey = (cwd: string | null) => sha1(resolve(cwd || '.')).slice(0, 12)
@@ -80,26 +81,18 @@ export function message(due: Phrase[], min: number, cwd: string | null): string 
     : `parrot: you've ${what} "${quote}" in ${min} sessions in this project. One line in CLAUDE.md says it to every session, so you don't have to: ask me to add it.${more}`
 }
 
-function hook(source: string): void {
-  if (PolicyEngine.mode('AGENTARIUM_PARROT', 'warn', ['warn', 'off']) === 'off') return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const adapter = getAdapter(source)
-    const sid = adapter.sessionId(payload)
-    const cwd = payload.cwd ? String(payload.cwd) : null
-    const prompt = String(first(payload, ['prompt', 'userPrompt'], '') || '')
-    const min = minSessions()
-    const due = record(dbPath, sid, adapter.name, cwd, phrases(prompt), min)
-    if (!due.length) return
-    const p = due.find((x) => x.kind !== 'prompt') ?? due[0]
-    const key = p.kind === 'prompt' ? 'repeated-prompt' : p.kind === 'correction' ? 'correction' : 'repeated-rule'
-    const out = PolicyEngine.enforce(adapter, 'warn', message(due, min, cwd) + lessons.teach(dbPath, key, { sessionId: sid, source: adapter.name }))
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
-  } catch (e) {
-    logErr(dbPath, `parrot\n${errText(e)}`)
-  }
+/** Prompt: a phrase you have now said in enough sessions is worth writing down once. Hashes only. */
+const prompt: HookHandler = (input, ctx) => {
+  if (ctx.setting('AGENTARIUM_PARROT') === 'off') return
+  const min = minSessions()
+  const due = record(ctx.dbPath, input.sessionId, ctx.adapter.name, input.cwd, phrases(input.prompt), min)
+  if (!due.length) return
+  const p = due.find((x) => x.kind !== 'prompt') ?? due[0]
+  const key = p.kind === 'prompt' ? 'repeated-prompt' : p.kind === 'correction' ? 'correction' : 'repeated-rule'
+  return { action: 'warn', message: message(due, min, input.cwd) + lessons.teach(ctx.dbPath, key, { sessionId: input.sessionId, source: ctx.adapter.name }) }
 }
+
+export const hooks = { prompt }
 
 export function report(args: string[]): Obj {
   const days = Math.max(0, Math.trunc(numArg(args, '--days', 30)))
@@ -158,15 +151,12 @@ export function markdown(r: Obj): string {
   return L.join('\n')
 }
 
-export function main(args: string[]): number {
-  if (args[0] !== 'report') {
-    hook(args[0] ?? 'claude-code')
-    return 0
-  }
+export async function main(args: string[]): Promise<number> {
+  if (args[0] !== 'report') return hook('parrot', 'prompt', args[0] ?? 'claude-code', { hooks })
   if (!useCurrency(args)) return 2
   const r = report(args)
   write(args.includes('--json') ? JSON.stringify(r, null, 2) : markdown(r))
   return 0
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

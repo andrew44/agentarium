@@ -771,7 +771,7 @@ describe('launcher wiring', () => {
     }
     for (const h of Object.values(cp.hooks).flat() as any[]) {
       assert.ok(h.powershell.includes('.agentarium/node'))
-      assert.ok(/scripts\\\w+\.ts/.test(h.powershell))
+      assert.ok(/scripts\\launch\.mjs \w+\.ts/.test(h.powershell), h.powershell)     // PowerShell starts the launcher too
     }
     for (const skill of readdirSync(join(ROOT, 'skills'))) {
       const text = readFileSync(join(ROOT, 'skills', skill, 'SKILL.md'), 'utf8')

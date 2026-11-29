@@ -45,17 +45,50 @@ export function ring(frac: number, level: Level | undefined) {
     `<circle cx="10" cy="10" r="${r}" fill="none" stroke="#8A8F98" stroke-opacity="0.3" stroke-width="3"/>${arc}</svg>`
 }
 
-/** The context bar: a rounded track filled to `pct` with the terminal gauge's green -> amber -> red. */
+/** The context bar: a rounded track filled to `pct` with the terminal gauge's green -> amber -> red, with
+ *  ticks where it turns amber (75%) and red (90%), so the fill reads against the thresholds. */
 export function bar(pct: number, w = 96) {
   const h = 8
   const fill = Math.max(0, Math.min(100, pct)) / 100 * w
+  const tick = (at: number) => `<rect x="${(at * w - 0.5).toFixed(1)}" y="1" width="1" height="${h - 2}" fill="#FFFFFF" fill-opacity="0.55"/>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>` +
     `<linearGradient id="g" x1="0" x2="${w}" y1="0" y2="0" gradientUnits="userSpaceOnUse">` +
     `<stop offset="0.5" stop-color="${RING.green}"/><stop offset="0.75" stop-color="${RING.yellow}"/>` +
     `<stop offset="0.9" stop-color="${RING.red}"/></linearGradient></defs>` +
     `<rect width="${w}" height="${h}" rx="${h / 2}" fill="#8A8F98" fill-opacity="0.25"/>` +
     (fill > 0 ? `<rect width="${Math.max(h, fill).toFixed(1)}" height="${h}" rx="${h / 2}" fill="url(#g)"/>` : '') +
-    `</svg>`
+    tick(0.75) + tick(0.9) + `</svg>`
+}
+
+// agentarium's colour: Claude's own terracotta, so the mark sits with the app around it.
+export const BRAND = '#D97757'
+
+/** agentarium's mark: a glass dome over a sprout (a terrarium for agents), in the brand colour. */
+export function mark(size = 16) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 16 16">` +
+    `<path d="M2.5 13.5V8a5.5 5.5 0 0 1 11 0v5.5" fill="${BRAND}" fill-opacity="0.14" stroke="${BRAND}" stroke-width="1.4" stroke-linecap="round"/>` +
+    `<path d="M1.5 13.5h13" stroke="${BRAND}" stroke-width="1.6" stroke-linecap="round"/>` +
+    `<path d="M8 13V9.2" stroke="${RING.green}" stroke-width="1.3" stroke-linecap="round"/>` +
+    `<path d="M8 10.2c-.2-1.7-1.4-2.6-3-2.6.1 1.6 1.2 2.6 3 2.6Z" fill="${RING.green}"/>` +
+    `<path d="M8 9.4c.2-1.5 1.3-2.4 2.8-2.4-.1 1.5-1.1 2.4-2.8 2.4Z" fill="${RING.green}"/></svg>`
+}
+
+/** A status dot, filled in a level's colour with a soft halo. */
+export function dot(level: Level, size = 10) {
+  const c = RING[level]
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 10 10">` +
+    `<circle cx="5" cy="5" r="5" fill="${c}" fill-opacity="0.25"/><circle cx="5" cy="5" r="3" fill="${c}"/></svg>`
+}
+
+/** The session at a glance: red when something needs doing now (context nearly full, cache cold with a
+ *  cost waiting, over budget), amber when something is worth watching, green otherwise. */
+export function health(b: Line, t: Timer): { level: Level, word: string } {
+  const o = b.outlook
+  const budget = o ? budgetLevel(o) : undefined
+  const cold = t.caption === 'cache cold' && Boolean(o?.at_risk)
+  if (b.level === 'red' || budget === 'red' || cold) return { level: 'red', word: 'act now' }
+  if (b.level === 'yellow' || budget === 'yellow' || t.level === 'red') return { level: 'yellow', word: 'worth a look' }
+  return { level: 'green', word: 'all clear' }
 }
 
 /** The tip's words: a warm-cache tip names the time left, which only the app knows to the second. */

@@ -7,7 +7,7 @@ Every number agentarium shows you (tokens used, cache countdown, cost in pounds)
 1. **[The simple version](#part-1-the-simple-version)**: no technical background needed. Five minutes.
 2. **[The technical version](#part-2-the-technical-version)**: how tokenisers, input, output and the prompt cache actually work, and how they show up in your bill.
 
-Read Part 1 and stop there if that is all you need. New to AI altogether? Start with [What is an LLM?](what-is-an-llm.md) and [What is agentic AI?](what-is-agentic-ai.md).
+Read Part 1 and stop there if that is all you need. If AI is new to you altogether, start with [What is an LLM?](what-is-an-llm.md) and [What is agentic AI?](what-is-agentic-ai.md).
 
 ---
 
@@ -30,7 +30,7 @@ flowchart LR
 
 *Seven pieces, so seven tokens.*
 
-### Why should I care?
+### Why tokens matter
 
 Because **tokens are what you pay for**, and they also set the limit on how much the AI can keep in mind at once.
 

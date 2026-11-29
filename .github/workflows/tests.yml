@@ -22,8 +22,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - name: Lint (the house rules, settings, the mod catalogue)
+        run: npm run lint
+      - name: Build (every file compiles; the hook files match the catalogue)
+        run: npm run build
       - name: Run tests (Node built-ins only, nothing to install)
         run: npm test
+      - name: The compiled JavaScript tree runs a hook as the TypeScript does
+        shell: bash
+        run: |
+          node scripts/build.ts --out dist
+          payload='{"session_id":"ci","cwd":"/tmp","tool_name":"Bash","tool_input":{"command":"ls -R /"}}'
+          a=$(echo "$payload" | node --disable-warning=ExperimentalWarning dist/scripts/controller.js tool_call claude-code)
+          b=$(echo "$payload" | sh scripts/run.sh controller.ts tool_call claude-code)
+          test -n "$a" && test "$a" = "$b"
       - name: sommelier routes the labelled set as well as before (a scorer regression fails here)
         run: node scripts/sommelier.ts eval --check --min-accuracy 0.85 --max-under 3
 

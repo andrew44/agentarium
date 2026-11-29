@@ -24,6 +24,7 @@
  */
 import { existsSync } from 'node:fs'
 
+import type { Decision, HookHandler } from '../agentarium/core/index.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import { brief, briefOverlap, lookupBrief, OVERLAP, subagentOverheadUsd } from '../agentarium/engine/forensics.ts'
@@ -31,8 +32,9 @@ import * as lessons from '../agentarium/engine/lessons.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { getAdapter } from '../agentarium/platform/registry.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
-import { errText, first, isMain, isObj, logErr, readPayload, type Obj } from '../agentarium/util.ts'
+import { first, isMain, type Obj } from '../agentarium/util.ts'
 import { money2, period, write } from './common.ts'
+import { hook } from './mods.ts'
 
 const TAIL_BYTES = 3 * 1024 * 1024
 const MIN_MEASURED = 3              // measured subagents needed before their average replaces the estimate
@@ -85,57 +87,38 @@ function said(dbPath: string, sid: string, rule: string): boolean {
   }
 }
 
-function guard(source: string): void {
-  const mode = PolicyEngine.mode('AGENTARIUM_TOOMANYCOOKS', 'warn', ['warn', 'ask', 'block', 'off'])
-  if (mode === 'off') return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const adapter = getAdapter(source)
-    if (adapter.name !== 'claude-code') return
-    const name = String(first(payload, ['tool_name'], '') || '')
-    if (!trace.AGENT_TOOLS.has(name)) return
-    const input: Obj = isObj(payload.tool_input) ? payload.tool_input : {}
-    const path = String(first(payload, ['transcript_path'], '') || '')
-    if (!path || !existsSync(path)) return
-    const t = trace.parse(path, { tail: TAIL_BYTES })
-    const f = judge(t, input)
-    if (!f) return
-    const sid = adapter.sessionId(payload)
-    if (said(dbPath, sid, f.rule)) return
-    const cost = typicalCostUsd(dbPath, trace.lastModel(t) ?? '')
-    const { fmt } = CostEngine.display()
-    const each = cost.measured ? `your subagents have cost about ${fmt(cost.usd)} each` : `a fresh subagent costs about ${fmt(cost.usd)} before it does anything`
-    let msg = `too-many-cooks: ${f.detail}; ${each}. ${FIX[f.rule]}`
-    const action: PolicyEngine.Action = mode === 'ask' ? 'ask' : mode === 'block' ? 'deny' : 'warn'
-    msg += lessons.teach(dbPath, 'subagent', { sessionId: sid, source: adapter.name })
-    const out = PolicyEngine.enforce(adapter, action, msg)
-    PolicyEngine.log(dbPath, 'toomanycooks_events', { session_id: sid, source: adapter.name, rule: f.rule,
-      agent: String(input.subagent_type ?? 'general-purpose').slice(0, 60), est_usd: Math.round(cost.usd * 1e6) / 1e6,
-      action: PolicyEngine.effective(adapter, action) })
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
-  } catch (e) {
-    logErr(dbPath, `toomanycooks guard\n${errText(e)}`)
-  }
+/** Pre-tool on Agent|Task: a subagent sent to repeat work, or for a one-step lookup, or one too many. */
+const guard: HookHandler = (input, ctx) => {
+  const mode = ctx.setting('AGENTARIUM_TOOMANYCOOKS')
+  if (mode === 'off' || ctx.adapter.name !== 'claude-code' || !trace.AGENT_TOOLS.has(input.toolName)) return
+  if (!input.transcript || !existsSync(input.transcript)) return
+  const t = trace.parse(input.transcript, { tail: TAIL_BYTES })
+  const f = judge(t, input.toolInput)
+  if (!f || said(ctx.dbPath, input.sessionId, f.rule)) return
+  const cost = typicalCostUsd(ctx.dbPath, trace.lastModel(t) ?? '')
+  const { fmt } = CostEngine.display()
+  const each = cost.measured ? `your subagents have cost about ${fmt(cost.usd)} each` : `a fresh subagent costs about ${fmt(cost.usd)} before it does anything`
+  let msg = `too-many-cooks: ${f.detail}; ${each}. ${FIX[f.rule]}`
+  const action: PolicyEngine.Action = mode === 'ask' ? 'ask' : mode === 'block' ? 'deny' : 'warn'
+  msg += lessons.teach(ctx.dbPath, 'subagent', { sessionId: input.sessionId, source: ctx.adapter.name })
+  ctx.record('toomanycooks_events', { rule: f.rule, agent: String(input.toolInput.subagent_type ?? 'general-purpose').slice(0, 60),
+    est_usd: Math.round(cost.usd * 1e6) / 1e6, action: PolicyEngine.effective(ctx.adapter, action) })
+  return { action, message: msg } as Decision
 }
 
 /** SubagentStop: price the subagent from its own transcript (Claude Code writes one per subagent). */
-function record(): void {
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const path = String(first(payload, ['agent_transcript_path'], '') || '')
-    if (!path || !existsSync(path)) return
-    const t = trace.parse(path)
-    if (!t.turns.length) return
-    const tokens = t.turns.reduce((a, x) => a + x.usage.inputTokens + x.usage.outputTokens + x.usage.cacheCreationTokens + x.usage.cacheReadTokens, 0)
-    PolicyEngine.log(dbPath, 'toomanycooks_agents', { session_id: getAdapter('claude-code').sessionId(payload),
-      agent: String(first(payload, ['agent_type'], '') || 'subagent').slice(0, 60), model: trace.lastModel(t) ?? '',
-      requests: t.turns.length, tokens, usd: Math.round(trace.costUsd(t) * 1e6) / 1e6 })
-  } catch (e) {
-    logErr(dbPath, `toomanycooks record\n${errText(e)}`)
-  }
+const record: HookHandler = (input, ctx) => {
+  const path = String(first(input.payload, ['agent_transcript_path'], '') || '')
+  if (!path || !existsSync(path)) return
+  const t = trace.parse(path)
+  if (!t.turns.length) return
+  const tokens = t.turns.reduce((a, x) => a + x.usage.inputTokens + x.usage.outputTokens + x.usage.cacheCreationTokens + x.usage.cacheReadTokens, 0)
+  ctx.record('toomanycooks_agents', { session_id: getAdapter('claude-code').sessionId(input.payload),
+    agent: String(first(input.payload, ['agent_type'], '') || 'subagent').slice(0, 60), model: trace.lastModel(t) ?? '',
+    requests: t.turns.length, tokens, usd: Math.round(trace.costUsd(t) * 1e6) / 1e6 })
 }
+
+export const hooks = { guard, record }
 
 function report(args: string[]): number {
   const p = period(args, 30)
@@ -167,12 +150,10 @@ function report(args: string[]): number {
   return 0
 }
 
-export function main(args: string[]): number {
+export async function main(args: string[]): Promise<number> {
   const [mode = 'guard', source = 'claude-code'] = args
-  if (mode === 'record') record()
-  else if (mode === 'report') return report(args.slice(1))
-  else guard(source)
-  return 0
+  if (mode === 'report') return report(args.slice(1))
+  return hook('toomanycooks', mode === 'record' ? 'record' : 'guard', source, { hooks })
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

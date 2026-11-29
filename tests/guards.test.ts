@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
-import { ROOT, runScript, useTemp, user, withEnv, writeTranscript, type TempEnv } from './helpers.ts'
+import { ROOT, runScript, useTemp, user, withEnv, writeTranscript, type TempEnv, subscribed } from './helpers.ts'
 
 import * as cachebuster from '../scripts/cachebuster.ts'
 import * as controller from '../scripts/controller.ts'
@@ -407,16 +407,20 @@ describe('hold-up', () => {
 })
 
 describe('wiring: the new hooks, commands and skills', () => {
-  test('every one is registered', (c) => {
+  test('every one is registered', async (c) => {
     const hooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks
     const cmds = (event: string) => (hooks[event] ?? []).flatMap((g: any) => g.hooks.map((h: any) => `${g.matcher ?? ''} ${h.command}`))
-    assert.ok(cmds('PreToolUse').some((x: string) => x.startsWith('Edit|Write') && x.endsWith('cachebuster.ts claude-code')))
-    assert.ok(cmds('PreToolUse').some((x: string) => x.startsWith('Agent|Task') && x.endsWith('toomanycooks.ts guard claude-code')))
-    assert.ok(cmds('PostToolUse').some((x: string) => x.endsWith('diet.ts measure claude-code')))
-    assert.ok(cmds('SubagentStop').some((x: string) => x.endsWith('toomanycooks.ts record claude-code')))
-    assert.ok(cmds('PreCompact').some((x: string) => x.endsWith('doggybag.ts compact claude-code')))
-    assert.ok(cmds('Notification').some((x: string) => x.startsWith('idle_prompt') && x.endsWith('kettle.ts claude-code')))
-    assert.ok(readFileSync(join(ROOT, 'copilot-hooks.json'), 'utf8').includes('diet.ts measure copilot'))
+    const { MODS } = await import('../scripts/mods.ts')
+    const sub = (id: string, run: string) => MODS.find((m) => m.id === id)!.hooks.find((h) => h.run === run)!
+    assert.deepEqual([sub('cachebuster', 'guard').event, sub('cachebuster', 'guard').kinds], ['tool_call', ['code_edit']])
+    assert.deepEqual([sub('toomanycooks', 'guard').event, sub('toomanycooks', 'guard').match], ['tool_call', 'Agent|Task'])
+    assert.ok(await subscribed('diet', 'tool_result', 'claude-code', 'measure') && await subscribed('diet', 'tool_result', 'copilot', 'measure'))
+    assert.ok(cmds('SubagentStop').some((x: string) => x.endsWith('controller.ts subagent_end claude-code')))
+    assert.ok(await subscribed('toomanycooks', 'subagent_end', 'claude-code', 'record'))
+    assert.ok(cmds('PreCompact').some((x: string) => x.endsWith('controller.ts compact claude-code')))
+    assert.ok(await subscribed('doggybag', 'compact', 'claude-code', 'compact'))
+    assert.ok(cmds('Notification').some((x: string) => x.startsWith('idle_prompt') && x.endsWith('controller.ts notification claude-code')))
+    assert.ok(await subscribed('kettle', 'notification', 'claude-code'))
     const t = useTemp(c)
     for (const name of ['cache-buster', 'too-many-cooks', 'receipt', 'dry-run']) {
       assert.match(readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${name}\\ndescription: `))

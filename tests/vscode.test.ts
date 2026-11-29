@@ -117,10 +117,10 @@ describe('vscode hooks', () => {
   test('every hook goes through the launcher, as vscode, with this install path', () => {
     const cfg = JSON.parse(vscodeHooks('/opt/tk'))
     const hooks = Object.values(cfg.hooks).flat() as { command: string, windows: string }[]
-    assert.ok(hooks.length >= 5)
+    assert.ok(hooks.length >= 4)                                // one controller run per event it has
     for (const h of hooks) {
       assert.match(h.command, /^sh "\/opt\/tk\/scripts\/run\.sh" \S+\.ts .*vscode$/)
-      assert.match(h.windows, /"\/opt\/tk\/scripts\/\S+\.ts" .*vscode$/)
+      assert.match(h.windows, /"\/opt\/tk\/scripts\/launch\.mjs" \S+\.ts .*vscode$/)
       const script = h.command.split(' ')[2]
       assert.ok(existsSync(join(ROOT, 'scripts', script)), script)
     }

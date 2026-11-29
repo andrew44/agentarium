@@ -28,7 +28,7 @@
  *   AGENTARIUM_HAGGLE_CAP_X   cap = this x the estimate (default 2)
  * Hooks always exit 0; a crash never blocks anything (errors go to <db>.err).
  */
-import { score as complexity } from './sommelier.ts'
+import type { Decision, HookHandler } from '../agentarium/core/index.ts'
 import { defaultDbPath } from '../agentarium/config.ts'
 import * as contract from '../agentarium/engine/contract.ts'
 import * as currency from '../agentarium/engine/currency.ts'
@@ -36,8 +36,9 @@ import * as lessons from '../agentarium/engine/lessons.ts'
 import { withDb, type Db, type Row } from '../agentarium/engine/db.ts'
 import * as store from '../agentarium/engine/store.ts'
 import * as trace from '../agentarium/engine/trace.ts'
-import { getAdapter, premiumBilled } from '../agentarium/platform/registry.ts'
-import { argValue, errText, first, isMain, logErr, readPayload, readStdin, type Obj } from '../agentarium/util.ts'
+import { premiumBilled } from '../agentarium/platform/registry.ts'
+import { argValue, isMain, readStdin, type Obj } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
 const PRICE_RE = /^\s*(?:haggle|cap|budget)\s*([£$€])?\s*(\d+(?:\.\d+)?)\s*([£$€])?\s*:/i
 const RAISE_RE = /^\s*(?:haggle\s*\+|(?:haggle\s+)?approve\b)\s*([£$€])?\s*(\d+(?:\.\d+)?)?/i
@@ -67,105 +68,100 @@ function where(path: string | null): Ctx {
   }
 }
 
-export function quote(db: Db, prompt: string, c: Ctx): contract.Estimate {
-  const tier = complexity(prompt, c.ctx).tier
+/** The scorer sommelier routes with: haggle prices a task by its complexity tier. */
+export type Scorer = (prompt: string, contextTokens?: number) => { tier: string }
+
+export function quote(db: Db, prompt: string, c: Ctx, score: Scorer): contract.Estimate {
+  const tier = score(prompt, c.ctx).tier
   return contract.estimate(tier, c.ctx, c.model, contract.history(db))
 }
 
-const merge = (...xs: (Obj | null)[]): Obj | null => {
-  const out: Obj = {}
-  for (const x of xs) if (x) Object.assign(out, x)
-  return Object.keys(out).length ? out : null
-}
-
-function onPrompt(source: string): void {
-  if (mode() === 'off' || premiumBilled(source)) return
-  const dbPath = defaultDbPath()
+/** Prompt: quote a substantial task and agree its cap; 'haggle £X: ...' sets the price, 'haggle +£X' raises it. */
+const prompt: HookHandler = async (input, ctx) => {
+  if (ctx.setting('AGENTARIUM_HAGGLE') === 'off' || premiumBilled(input.platform)) return
+  const sid = input.sessionId
+  const text = input.prompt
+  if (!text.trim()) return
+  const path = input.transcript
+  const [, symbol, rate] = currency.current()
+  const money = (usd: number) => currency.formatMoney(usd * rate, symbol)
+  const warn = (message: string): Decision => ({ action: 'warn', message })
+  const note = (message: string): Decision => ({ action: 'context', message })
+  const db = store.connect(ctx.dbPath)
   try {
-    const payload = readPayload()
-    const adapter = getAdapter(source)
-    const sid = adapter.sessionId(payload)
-    const prompt = String(first(payload, ['prompt', 'userPrompt'], ''))
-    if (!prompt.trim()) return
-    const path = first(payload, ['transcript_path', 'transcriptPath'], null)
-    const [, symbol, rate] = currency.current()
-    const money = (usd: number) => currency.formatMoney(usd * rate, symbol)
-    const db = store.connect(dbPath)
-    let out: Obj | null = null
-    try {
-      if (OFF_RE.test(prompt)) {
-        const c = contract.close(db, sid, 'cancelled')
-        out = adapter.notify(c ? `haggle: contract dropped (it had cost ${money(Number(c.spent_usd) || 0)}).` : 'haggle: no contract to drop.')
-        return void emit(out)
-      }
-      const raise = RAISE_RE.exec(prompt)
-      const live = contract.open(db, sid)
-      if (raise && live && !PRICE_RE.test(prompt) && (/^\s*haggle/i.test(prompt) || live.status === 'capped')) {
-        const spent = contract.progress(db, live)
-        const extra = raise[2] ? Number(raise[2]) / rate : Math.max(Number(live.cap_usd), spent) * 0.5
-        const cap = Math.max(Number(live.cap_usd), spent) + extra
-        db.run("UPDATE contracts SET cap_usd=?, status='open', warned=1 WHERE id=?", cap, live.id)
-        out = merge(adapter.notify(`haggle: approved. New cap ${money(cap)} (${money(spent)} spent so far).`),
-          adapter.addContext(`The user approved more spend for this task: the cap is now ${money(cap)}. Carry on.`))
-        return void emit(out)
-      }
-      const price = PRICE_RE.exec(prompt)
-      const words = prompt.split(/\s+/).filter(Boolean).length
-      if (!price && (words < 6 || FOLLOW_UP_RE.test(prompt))) return       // a follow-up: same task, same contract
-      const c = where(path ? String(path) : null)
-      const e = quote(db, prompt.replace(PRICE_RE, ''), c)
-      const minUsd = envNum('AGENTARIUM_HAGGLE_MIN', 0.5) / rate
-      if (!price && !BIG.includes(e.tier) && e.mid < minUsd) return
-      const explicit = Boolean(price)
-      const cap = explicit ? Number(price![2]) / rate : e.mid * envNum('AGENTARIUM_HAGGLE_CAP_X', 2)
-      const target = Math.min(e.mid, cap)
-      contract.start(db, sid, e, target, cap, explicit, path ? String(path) : null, c.offset)
-      const b = e.breakdown
-      const range = `${money(e.low)}–${money(e.high)}`
-      const hard = explicit || mode() === 'strict'
-      let msg = `haggle: ${e.tier.toLowerCase()} task, quoted ${money(e.mid)} (likely ${range}: input ${money(b.input)}, ` +
-        `tools ${money(b.tools)}, output ${money(b.output)}). ${hard ? 'Agreed cap' : 'Cap'} ${money(cap)}.`
-      if (explicit && e.mid > cap) msg += ` Your price is under the estimate, so expect to be asked to approve more.`
-      if (!explicit) msg += ` Set your own price with 'haggle £X: ...'.` + lessons.teach(dbPath, 'big-task', { sessionId: sid, source: adapter.name })
-      out = merge(adapter.notify(msg), adapter.addContext(
-        `Task contract (agentarium haggle): this task is estimated at ${money(e.mid)} (range ${range}); ` +
-        `${hard ? 'the user has agreed a hard cap of' : 'the cap is'} ${money(cap)}. Work economically: read only what you need, ` +
-        'avoid repeating calls, keep tool output small. If it looks like the task will cost more than the cap, stop, report ' +
-        'what is done and what is left, and ask the user to approve more.'))
-      emit(out)
-    } finally {
-      db.close()
+    if (OFF_RE.test(text)) {
+      const c = contract.close(db, sid, 'cancelled')
+      return warn(c ? `haggle: contract dropped (it had cost ${money(Number(c.spent_usd) || 0)}).` : 'haggle: no contract to drop.')
     }
-  } catch (e) {
-    logErr(dbPath, `haggle prompt\n${errText(e)}`)
+    const raise = RAISE_RE.exec(text)
+    const live = contract.open(db, sid)
+    if (raise && live && !PRICE_RE.test(text) && (/^\s*haggle/i.test(text) || live.status === 'capped')) {
+      const spent = contract.progress(db, live)
+      const extra = raise[2] ? Number(raise[2]) / rate : Math.max(Number(live.cap_usd), spent) * 0.5
+      const cap = Math.max(Number(live.cap_usd), spent) + extra
+      db.run("UPDATE contracts SET cap_usd=?, status='open', warned=1 WHERE id=?", cap, live.id)
+      return [warn(`haggle: approved. New cap ${money(cap)} (${money(spent)} spent so far).`),
+        note(`The user approved more spend for this task: the cap is now ${money(cap)}. Carry on.`)]
+    }
+    const price = PRICE_RE.exec(text)
+    const words = text.split(/\s+/).filter(Boolean).length
+    if (!price && (words < 6 || FOLLOW_UP_RE.test(text))) return       // a follow-up: same task, same contract
+    const c = where(path)
+    const { score } = await ctx.use<{ score: Scorer }>('sommelier')
+    const e = quote(db, text.replace(PRICE_RE, ''), c, score)
+    const minUsd = envNum('AGENTARIUM_HAGGLE_MIN', 0.5) / rate
+    if (!price && !BIG.includes(e.tier) && e.mid < minUsd) return
+    const explicit = Boolean(price)
+    const cap = explicit ? Number(price![2]) / rate : e.mid * envNum('AGENTARIUM_HAGGLE_CAP_X', 2)
+    const target = Math.min(e.mid, cap)
+    contract.start(db, sid, e, target, cap, explicit, path, c.offset)
+    const b = e.breakdown
+    const range = `${money(e.low)}–${money(e.high)}`
+    const hard = explicit || mode() === 'strict'
+    let msg = `haggle: ${e.tier.toLowerCase()} task, quoted ${money(e.mid)} (likely ${range}: input ${money(b.input)}, ` +
+      `tools ${money(b.tools)}, output ${money(b.output)}). ${hard ? 'Agreed cap' : 'Cap'} ${money(cap)}.`
+    if (explicit && e.mid > cap) msg += ` Your price is under the estimate, so expect to be asked to approve more.`
+    if (!explicit) msg += ` Set your own price with 'haggle £X: ...'.` + lessons.teach(ctx.dbPath, 'big-task', { sessionId: sid, source: ctx.adapter.name })
+    return [warn(msg), note(
+      `Task contract (agentarium haggle): this task is estimated at ${money(e.mid)} (range ${range}); ` +
+      `${hard ? 'the user has agreed a hard cap of' : 'the cap is'} ${money(cap)}. Work economically: read only what you need, ` +
+      'avoid repeating calls, keep tool output small. If it looks like the task will cost more than the cap, stop, report ' +
+      'what is done and what is left, and ask the user to approve more.')]
+  } finally {
+    db.close()
   }
 }
 
-function emit(out: Obj | null): void {
-  if (out) process.stdout.write(JSON.stringify(out) + '\n')
+/** Pre-tool: once a task reaches its cap, a hard cap refuses the next call; a soft one says so once. */
+const guard: HookHandler = (input, ctx) => {
+  if (ctx.setting('AGENTARIUM_HAGGLE') === 'off' || premiumBilled(input.platform)) return
+  return withDb(ctx.dbPath, (db) => {
+    if (!db.tables().has('contracts')) return null
+    const c = contract.open(db, input.sessionId)
+    return c ? decide(db, c, contract.progress(db, c)) : null
+  })
 }
 
-function onGuard(source: string): void {
-  if (mode() === 'off' || premiumBilled(source)) return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const adapter = getAdapter(source)
-    const sid = adapter.sessionId(payload)
-    const out = withDb(dbPath, (db) => {
-      if (!db.tables().has('contracts')) return null
-      const c = contract.open(db, sid)
-      if (!c) return null
-      const spent = contract.progress(db, c)
-      return decide(db, c, spent, adapter)
-    })
-    emit(out)
-  } catch (e) {
-    logErr(dbPath, `haggle guard\n${errText(e)}`)
-  }
+/** Turn end: bring the contract's spend up to date. Session end: close it. */
+const settleOr = (close: boolean): HookHandler => (input, ctx) => {
+  if (ctx.setting('AGENTARIUM_HAGGLE') === 'off' || premiumBilled(input.platform)) return
+  withDb(ctx.dbPath, (db) => {
+    if (!db.tables().has('contracts')) return
+    if (close) contract.close(db, input.sessionId)
+    else {
+      const c = contract.open(db, input.sessionId)
+      if (c) contract.progress(db, c)
+    }
+  })
 }
 
-export function decide(db: Db, c: Row, spent: number, adapter: ReturnType<typeof getAdapter>): Obj | null {
+export const hooks = { prompt, guard, settle: settleOr(false), close: settleOr(true) }
+
+/** What haggle offers other mods. */
+export const api = { quote }
+
+/** What a contract's spend means for the next tool call: refuse it at a hard cap, else say once that it passed. */
+export function decide(db: Db, c: Row, spent: number): Decision | null {
   const [, symbol, rate] = currency.current()
   const money = (usd: number) => currency.formatMoney(usd * rate, symbol)
   const cap = Number(c.cap_usd)
@@ -175,38 +171,20 @@ export function decide(db: Db, c: Row, spent: number, adapter: ReturnType<typeof
   if (spent >= cap) {
     if (hard) {
       db.run("UPDATE contracts SET status='capped' WHERE id=?", c.id)
-      return adapter.denyTool(`haggle: the agreed cap of ${money(cap)} for this task has been reached (${money(spent)} spent). ` +
+      return { action: 'deny', message: `haggle: the agreed cap of ${money(cap)} for this task has been reached (${money(spent)} spent). ` +
         'Stop now and make no more tool calls. Tell the user what is done, what is left and roughly what finishing would cost, ' +
-        "and ask them to approve more spend (they reply 'haggle +£X' or 'approve').")
+        "and ask them to approve more spend (they reply 'haggle +£X' or 'approve')." }
     }
     if (warned & 2) return null
     db.run('UPDATE contracts SET warned=? WHERE id=?', warned | 2, c.id)
-    return adapter.notify(`haggle: this task has cost ${money(spent)}, past its ${money(cap)} cap. ` +
-      "Interrupt it if it isn't worth more (use 'haggle £X: ...' next time to have the agent stop and ask).")
+    return { action: 'warn', message: `haggle: this task has cost ${money(spent)}, past its ${money(cap)} cap. ` +
+      "Interrupt it if it isn't worth more (use 'haggle £X: ...' next time to have the agent stop and ask)." }
   }
   if (spent >= target && !(warned & 1)) {
     db.run('UPDATE contracts SET warned=? WHERE id=?', warned | 1, c.id)
-    return adapter.notify(`haggle: this task has cost ${money(spent)}, past its ${money(target)} estimate (cap ${money(cap)}).`)
+    return { action: 'warn', message: `haggle: this task has cost ${money(spent)}, past its ${money(target)} estimate (cap ${money(cap)}).` }
   }
   return null
-}
-
-function onSettle(source: string, close: boolean): void {
-  if (mode() === 'off' || premiumBilled(source)) return
-  const dbPath = defaultDbPath()
-  try {
-    const sid = getAdapter(source).sessionId(readPayload())
-    withDb(dbPath, (db) => {
-      if (!db.tables().has('contracts')) return
-      if (close) contract.close(db, sid)
-      else {
-        const c = contract.open(db, sid)
-        if (c) contract.progress(db, c)
-      }
-    })
-  } catch (e) {
-    logErr(dbPath, `haggle settle\n${errText(e)}`)
-  }
 }
 
 function status(args: string[]): number {
@@ -230,7 +208,7 @@ function status(args: string[]): number {
   return 0
 }
 
-function quoteCmd(args: string[]): number {
+async function quoteCmd(args: string[]): Promise<number> {
   const text = args.filter((a, i) => !a.startsWith('--') && !['--price', '--context', '--model'].includes(args[i - 1])).join(' ') || readStdin()
   if (!text.trim()) {
     process.stderr.write('Usage: haggle.ts quote "describe the task" [--price 2] [--context TOKENS] [--model M]\n')
@@ -239,7 +217,8 @@ function quoteCmd(args: string[]): number {
   const [code, symbol, rate] = currency.current()
   const m = (usd: number) => currency.formatMoney(usd * rate, symbol)
   const c: Ctx = { ctx: Number(argValue(args, '--context') ?? 0) || 0, model: argValue(args, '--model') ?? 'claude-sonnet-5-5', offset: 0 }
-  const e = withDb(defaultDbPath(), (db) => quote(db, text, c))
+  const { score } = await import('./sommelier.ts')
+  const e = withDb(defaultDbPath(), (db) => quote(db, text, c, score))
   const price = Number(argValue(args, '--price')?.replace(/^[£$€]/, '') ?? NaN)
   const out: Obj = { currency: code, ...e, low: e.low * rate, mid: e.mid * rate, high: e.high * rate, model: c.model,
     breakdown: Object.fromEntries(Object.entries(e.breakdown).map(([k, v]) => [k, v * rate])) }
@@ -264,20 +243,13 @@ function quoteCmd(args: string[]): number {
   return 0
 }
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   const [cmd = '', ...args] = argv
-  const source = args[0] ?? 'claude-code'
-  if (cmd === 'prompt') onPrompt(source)
-  else if (cmd === 'guard') onGuard(source)
-  else if (cmd === 'settle') onSettle(source, false)
-  else if (cmd === 'close') onSettle(source, true)
-  else if (cmd === 'quote') return quoteCmd(args)
-  else if (cmd === 'status') return status(args)
-  else {
-    process.stderr.write('Commands: quote, status (hooks: prompt, guard, settle, close)\n')
-    return 2
-  }
-  return 0
+  if (['prompt', 'guard', 'settle', 'close'].includes(cmd)) return hook('haggle', cmd, args[0] ?? 'claude-code', { hooks, api })
+  if (cmd === 'quote') return quoteCmd(args)
+  if (cmd === 'status') return status(args)
+  process.stderr.write('Commands: quote, status (hooks: prompt, guard, settle, close)\n')
+  return 2
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

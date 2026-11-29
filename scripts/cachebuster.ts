@@ -21,16 +21,16 @@
  *      AGENTARIUM_CACHEBUSTER_MIN_TOKENS  stay quiet below this context size (default 10000)
  * Always exits 0; a crash never blocks an edit.
  */
-import { findTranscript } from './coach.ts'
-import { defaultDbPath } from '../agentarium/config.ts'
+import type { Decision, HookHandler } from '../agentarium/core/index.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
 import { prefixKind, rebuildCost, type PrefixKind } from '../agentarium/engine/prefix.ts'
 import * as trace from '../agentarium/engine/trace.ts'
-import { getAdapter } from '../agentarium/platform/registry.ts'
+import { findTranscript } from '../agentarium/engine/transcripts.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
-import { argValue, errText, first, isMain, logErr, readPayload, type Obj } from '../agentarium/util.ts'
+import { argValue, isMain, type Obj } from '../agentarium/util.ts'
 import { money2, write } from './common.ts'
+import { hook } from './mods.ts'
 
 const TAIL_BYTES = 1_000_000                // the last request's usage is all that is needed
 const LABEL: Record<PrefixKind, string> = {
@@ -56,38 +56,26 @@ export function message(kind: PrefixKind, name: string, ctx: number, usd: number
     'of the session.'
 }
 
-function hook(source: string): void {
-  const mode = PolicyEngine.mode('AGENTARIUM_CACHEBUSTER', 'warn', ['warn', 'ask', 'block', 'off'])
-  if (mode === 'off') return
-  const dbPath = defaultDbPath()
-  try {
-    const payload = readPayload()
-    const adapter = getAdapter(source)
-    if (adapter.name !== 'claude-code') return
-    const call = adapter.toolCall(payload)
-    const cwd = String(payload.cwd || process.cwd())
-    if (!call?.path) return
-    const kind = prefixKind(call.path, cwd)
-    if (!kind) return
-    const path = String(first(payload, ['transcript_path', 'transcriptPath'], '') || '')
-    if (!path) return
-    const cost = rebuildCost(trace.parse(path, { tail: TAIL_BYTES }))
-    if (!cost || cost.ctx < minTokens()) return
-    const sid = adapter.sessionId(payload)
-    if (seen(dbPath, sid, call.path)) return
-    const name = call.path.split(/[\\/]/).pop() || call.path
-    let msg = message(kind, name, cost.ctx, cost.usd)
-    const action: PolicyEngine.Action = mode === 'ask' ? 'ask' : mode === 'block' ? 'deny' : 'warn'
-    if (action === 'deny') msg += ' Leave the change as a note for the user to make later, and carry on with the task.'
-    msg += lessons.teach(dbPath, 'prefix-change', { sessionId: sid, source: adapter.name })
-    const out = PolicyEngine.enforce(adapter, action, msg)
-    PolicyEngine.log(dbPath, 'cachebuster_events', { session_id: sid, source: adapter.name, tool: call.name, kind, path: call.path,
-      ctx_tokens: cost.ctx, usd: Math.round(cost.usd * 1e6) / 1e6, action: PolicyEngine.effective(adapter, action) })
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
-  } catch (e) {
-    logErr(dbPath, `cachebuster\n${errText(e)}`)
-  }
+/** Pre-edit: an edit to a file at the start of every request is priced and raised once per file. */
+const guard: HookHandler = (input, ctx) => {
+  const mode = ctx.setting('AGENTARIUM_CACHEBUSTER')
+  const call = input.tool
+  if (mode === 'off' || ctx.adapter.name !== 'claude-code' || !call?.path || !input.transcript) return
+  const kind = prefixKind(call.path, input.cwd || process.cwd())
+  if (!kind) return
+  const cost = rebuildCost(trace.parse(input.transcript, { tail: TAIL_BYTES }))
+  if (!cost || cost.ctx < minTokens() || seen(ctx.dbPath, input.sessionId, call.path)) return
+  const name = call.path.split(/[\\/]/).pop() || call.path
+  let msg = message(kind, name, cost.ctx, cost.usd)
+  const action: PolicyEngine.Action = mode === 'ask' ? 'ask' : mode === 'block' ? 'deny' : 'warn'
+  if (action === 'deny') msg += ' Leave the change as a note for the user to make later, and carry on with the task.'
+  msg += lessons.teach(ctx.dbPath, 'prefix-change', { sessionId: input.sessionId, source: ctx.adapter.name })
+  ctx.record('cachebuster_events', { tool: call.name, kind, path: call.path, ctx_tokens: cost.ctx,
+    usd: Math.round(cost.usd * 1e6) / 1e6, action: PolicyEngine.effective(ctx.adapter, action) })
+  return { action, message: msg } as Decision
 }
+
+export const hooks = { guard }
 
 export type PrefixEdit = { turn: number, tool: string, path: string, kind: PrefixKind, ctx_tokens: number, usd: number }
 
@@ -106,11 +94,8 @@ export function replay(t: trace.Trace): PrefixEdit[] {
   return out
 }
 
-export function main(args: string[]): number {
-  if (args[0] !== 'check') {
-    hook(args[0] ?? 'claude-code')
-    return 0
-  }
+export async function main(args: string[]): Promise<number> {
+  if (args[0] !== 'check') return hook('cachebuster', 'guard', args[0] ?? 'claude-code', { hooks })
   const p = findTranscript({ transcript: argValue(args, '--transcript'), session: argValue(args, '--session') })
   if (!p) {
     process.stderr.write('No transcript found. Pass --transcript <file.jsonl> or --session <id>.\n')
@@ -133,4 +118,4 @@ export function main(args: string[]): number {
   return 0
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

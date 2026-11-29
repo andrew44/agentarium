@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="agentarium, the AI agent utility ecosystem: make every AI token earn its keep" width="100%">
+  <img src="docs/assets/banner.svg" alt="agentarium: make every AI token earn its keep. The band above the prompt box shows the model, context fill, spend, the cache countdown, the next steps' forecast, the budget left and the one saving to make" width="100%">
 </p>
 
 <p align="center">
@@ -7,15 +7,15 @@
   <a href="docs/installation.md#github-copilot-cli"><img src="https://img.shields.io/badge/Copilot_CLI-supported-24292F?style=for-the-badge&logo=githubcopilot&logoColor=white" alt="GitHub Copilot CLI supported"></a>
   <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="Written in TypeScript">
   <img src="https://img.shields.io/badge/Node.js-22.18%2B-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 22.18+">
-  <a href="#-dependencies"><img src="https://img.shields.io/badge/dependencies-TypeScript_(dev)-3178C6?style=for-the-badge" alt="Dependencies: TypeScript (dev only)"></a>
+  <a href="#-dependencies"><img src="https://img.shields.io/badge/runtime_dependencies-0-2FB673?style=for-the-badge" alt="No runtime dependencies"></a>
   <br>
   <a href="https://github.com/andrew44/agentarium/releases/latest"><img src="https://img.shields.io/github/v/release/andrew44/agentarium?label=release" alt="Latest release"></a>
   <a href="https://github.com/andrew44/agentarium/actions/workflows/tests.yml"><img src="https://github.com/andrew44/agentarium/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue" alt="Apache 2.0 licence"></a>
 </p>
 
-<h2 align="center">The AI agent utility ecosystem.</h2>
-<h3 align="center">Make every AI token earn its keep: stop the spend before it happens.<br>Automated prevention for the whole AI coding session, in Claude Code and GitHub Copilot CLI: the right model for every prompt, a forecast of what's coming, and the one change that saves most, before you pay for it.</h3>
+<h2 align="center">Make every AI token earn its keep.</h2>
+<h3 align="center">agentarium is a suite of hooks, tools and skills that help you make decisions on what you're about to pay.<br>It works in Claude Code and GitHub Copilot: it picks the model for each prompt, stops waste before it is spent, forecasts the next steps and measures what the spend bought.</h3>
 
 <p align="center">
   <a href="#-install"><b>Install</b></a> ·
@@ -27,36 +27,37 @@
 
 ---
 
-Every message you send re-sends the **whole conversation**. Long chats, pasted logs, a 2 MB lockfile, the top-tier model for a one-line fix, a coffee break that lets the prompt cache expire: each one quietly multiplies the bill, and you never see it happen.
+Every message re-sends the **whole conversation**, so a session's cost grows with everything in it: a long chat, a pasted log, a 2 MB lockfile read whole, the top-tier model on a one-line fix, a break long enough for the prompt cache to expire. The assistants don't show any of this as it happens.
 
-Most cost tools are receipts: they tell you what you already paid. **agentarium works on what you're about to pay.** It steps in automatically before the prompt, before the tool call and before the cache goes cold, and it says what each step will save. ([Why prevention, not reporting →](docs/strategy.md))
+agentarium works before the spend: it checks each prompt before it is sent, each tool call before it runs and the cache before it expires, and says what each step will cost or save. ([Why it prevents rather than reports →](docs/strategy.md))
 
 <p align="center">
   <img src="docs/assets/statusline.svg" alt="The agentarium status line showing model, context fill, tokens, cost and a prompt-cache countdown" width="760">
 </p>
 
-- 🍷 **The right model for every prompt: [sommelier](#-the-flagship-sommelier).** Routes each prompt down to Haiku or up to Opus by what it needs, and routes down harder as your budget runs out, so it lasts.
-- 🔭 **See what's coming, not just what's gone.** agentarium's row in the band, above the prompt box, forecasts the next steps, shows the budget left (in steps), prices a cold cache before it happens, and names the one change that saves most. The terminal status line shows context fill, tokens, cost in £/$/€ and the cache countdown, with the same forecast row under it.
-- 🛡️ **Stop waste automatically.** Guard-rails that catch context floods, loops, scope creep and runaway spend *before* they cost you, each with a one-step override.
-- 🍝 **Read the result, not the noise: [colander](#colander-drains-the-test-run).** A green test run reaches the model as its summary, not 353 passing tests: every successful test run, build, lint and install is strained first, warnings and failures kept, the full output one grep away.
-- 🧑‍🏫 **Get better at it.** A coach that reviews your prompts, a weekly spend report with three fixes tied to your own numbers, and audits of what every request carries before you type and of what the agent writes back.
-- 🦜 **Say it once.** Spots the instructions you repeat every session and writes them into CLAUDE.md or a slash command, finds what keeps breaking the prompt cache, and checks you're on the plan that fits your usage.
-- 💷 **Know what you're getting for it.** Cost per feature shipped and bug fixed, a price agreed before a task starts, a forensic audit of wasted steps, cost-regression checks (in CI too), and proof that a cheaper setup didn't cost you quality.
-- 🧾 **Explain it to finance.** Spend by project, developer, agent, model and provider; what produced nothing this month; the cheapest provider for the same work; and a forecast before you roll AI out to a team.
-- 🔒 **Stays on your machine.** One local SQLite file. No account, no telemetry, no packages to install: it's TypeScript that Node.js runs directly.
+- **Model routing ([sommelier](#-the-flagship-sommelier)).** Routes each prompt down to Haiku or up to Opus by what it needs, and routes down harder as your budget runs out.
+- **A forecast before each step.** agentarium's row in the band, above the prompt box, shows what the next steps will cost, the budget left (in steps), what a cold cache would add and the one change that saves most. In the terminal the status line shows context fill, tokens, cost in £, $ or € and the cache countdown, with the same forecast underneath.
+- **Guards.** They catch context floods, loops, scope creep and runaway spend before the tokens are spent, each with a one-step override.
+- **Shorter tool output ([colander](#colander-drains-the-test-run)).** A passing test run reaches the model as its summary rather than 353 passing tests. Successful test runs, builds, lints and installs are all strained this way; warnings and failures are kept, and the full output is saved for the agent to grep.
+- **Coaching.** A coach that reviews your prompts, a weekly spend report with three fixes based on your own numbers, and audits of the fixed load every request carries and of what the agent writes back.
+- **Repeated instructions.** Finds the instructions you repeat every session and writes them into CLAUDE.md or a slash command, finds what keeps breaking the prompt cache, and checks your subscription plan against your usage.
+- **Value measures.** Cost per feature shipped and bug fixed, a price agreed before a task starts, an audit of wasted steps, cost-regression checks (in CI too), and a check that a cheaper setup didn't lower quality.
+- **Reports for finance.** Spend by project, developer, agent, model and provider; spend that produced nothing this month; the cheapest provider for the same work; and a forecast before you roll AI out to a team.
+- **Low overhead.** One Node.js process per hook event, with every guard inside it, and each file's compiled JavaScript kept between runs: a tool call's checks take about 13 ms. [Fast by design →](#-fast-by-design)
+- **Local.** One SQLite file on your machine. No account, no telemetry and no packages to install.
 
 ---
 
 ## 🍷 The flagship: sommelier
 
-*The right wine for the dish.* sommelier is the decision every prompt goes through: **which model should do this?** It scores each prompt and sends it to the tier it needs, down to Haiku for a rename, up to Opus for an architecture question, with nothing to set up.
+sommelier is the decision every prompt goes through: **which model should do this?** It scores each prompt and sends it to the tier it needs, down to Haiku for a rename, up to Opus for an architecture question, with nothing to set up.
 
-- **Down to save, up to succeed.** A hello-world never runs on the priciest model; a hard problem never gets stuck on the cheapest.
+- **Both directions.** A simple prompt goes down to a cheaper model and a hard one goes up to a stronger one.
 - **Only when it pays.** Handing a prompt to a cheaper model isn't free: your model still reads the conversation to pass it on. sommelier prices that hand-off and only routes down when the saving is bigger, then shows what it saved, net, on the status line, the band and the weekly report. It also reads what the routed model really used from the transcript, shows estimated against measured in `agentarium router status`, and prices later routes on your own tasks' shape and your session's cache (a hand-off that outlasts a warm cache costs the relay a re-write).
 - **Spends to your budget.** Once a daily or session budget passes 80%, sommelier routes down harder and stops routing up, so the budget lasts the task instead of running out halfway. Forced models (`opus:`) still win.
 - **Backs off when it got it wrong, and learns.** "That didn't work" after a routed answer sends the next prompt back to your model, and so does the evidence when you don't say it: the routed work ended on a failing test, was reverted or tripped groundhog. Those misses, and your `keep-model:` overrides, tune its thresholds at the end of every session, within bounds, per project once a repository has enough routes of its own. `agentarium router eval` scores it on a labelled set of prompts (90% on the right tier today), `--mine` on your own misses (hashes only unless you opt in to the wording), and CI fails if a change to the scorer routes the set worse.
 - **Two ways to run.** As a hook (the default, nothing to set up), or as a per-request routing proxy, which skips the hand-off entirely: `agentarium router on` starts it in the background and points Claude Code at it (`off` undoes it).
-- **Always your call.** `keep-model:` keeps your model for one prompt; `AGENTARIUM_SOMMELIER=warn` only suggests; `agentarium profile frugal` or `quality` moves the whole dial.
+- **Overrides.** `keep-model:` keeps your model for one prompt; `AGENTARIUM_SOMMELIER=warn` only suggests; `agentarium profile frugal` or `quality` moves the whole dial.
 
 ```text
 sommelier: routing down to Haiku (SIMPLE, score -0.25, saves ~£0.07 after the hand-off) instead of Opus.
@@ -69,7 +70,7 @@ Every prompt gets **one decision and one message**: sommelier, budget, haggle an
 
 ## 🔭 The band: what's coming, and what to do about it
 
-The band is the strip Claude Code keeps directly above the prompt box, where each mod draws a row. agentarium's row, in the desktop app and VS Code (the terminal has the status line instead), doesn't just say what the session has cost. Under the live line sits the **outlook**:
+The band is the strip Claude Code keeps directly above the prompt box, where each mod draws a row. agentarium's row, in the desktop app and VS Code (the terminal has the status line instead), shows what the session has cost and, under it, the **outlook**:
 
 | | Shows | e.g. |
 |---|---|---|
@@ -89,7 +90,7 @@ On **Copilot CLI** (and Copilot in VS Code), which bills premium requests rather
 
 ## 🧠 The agentarium intelligence engine
 
-Token counts tell you what AI cost. They don't tell you whether it was worth it. agentarium works in four stages, on five shared services that run the same way for Claude Code and Copilot:
+agentarium works in four stages, on five shared services that run the same way for Claude Code and Copilot, so it can report whether the spend was worth it as well as what it was:
 
 | | Stage | What it does | Helpers |
 |---|---|---|---|
@@ -100,7 +101,7 @@ Token counts tell you what AI cost. They don't tell you whether it was worth it.
 
 ### ⭐ Proof features
 
-Prevention is only worth it if the work still lands. These three prove it: what you spent, what it bought, what was wasted, and proof the saving didn't cost quality. A token-saving tip can't do that.
+These three check that a saving didn't cost results: what the spend bought, what was wasted, and whether a cheaper setup kept the same quality.
 
 - 💷 **Value meter: [bang-for-buck](docs/reference.md#bang-for-buck).** Cost per completed feature, bug fixed and passing test suite, and which model gives the cheapest *successful* result, not the cheapest request.
 - 🕵️ **Agent forensics: [sherlock](docs/reference.md#sherlock).** A step-by-step audit of what the agent did, with the cost of every step that bought nothing.
@@ -109,6 +110,21 @@ Prevention is only worth it if the work still lands. These three prove it: what 
 Success is always measured from something that happened (tests green, a commit, a PR, a change accepted, reverted or refused), never inferred from token counts.
 
 <sub>⚠️ Costs shown are estimates, not a bill. Always check your provider's billing page. See the <a href="#disclaimer">disclaimer</a>.</sub>
+
+---
+
+## 🚀 Fast by design
+
+Every hook event runs **one** Node.js process, the [controller](docs/architecture.md#the-controller-one-process-per-event), which reads the payload once, translates it once and runs every helper that event needs in turn, then answers with one decision. Transcripts are parsed once per run, however many guards read them.
+
+| Every Bash call in Claude Code | Before | Now |
+|---|---|---|
+| Hook processes started | 5 (diet, groundhog, haggle, diet again, colander) | 2 (one per event) |
+| Hook registrations in `hooks.json` | 31 | 11 |
+| Start-up per process | ~140 ms (Node.js strips the types every run) | ~60 ms (compiled JavaScript reused) |
+| The checks themselves | each process ran its own | ~13 ms median, every guard the call matches |
+
+Each run's step times are kept, so `agentarium doctor` and the dashboard's **Hook overhead** panel name any helper that slows every prompt or tool call down, and `AGENTARIUM_CONTROLLER_SKIP` leaves it out. Measured on Linux with Node.js 22; your numbers are on your dashboard.
 
 ---
 
@@ -124,9 +140,9 @@ agentarium is a [Claude Code plugin](https://code.claude.com/docs/en/plugins). I
 
 <sub>On Claude Code older than v2.1.275, use two lines instead: <code>/plugin marketplace add andrew44/agentarium</code> then <code>/plugin install agentarium@agentarium</code>.</sub>
 
-Choose **Install for you (user scope)** so it works in every project. That's it. 🎉 You get every skill, all the hooks and, from your next session, the live status line (in the desktop app: a row in the band). Now try:
+Choose **Install for you (user scope)** so it works in every project. You get every skill, all the hooks and, from your next session, the live status line (in the desktop app: a row in the band). Now try:
 
-> 💬 *"coach, review my prompts"*  ·  💬 *"spend report"*  ·  💬 `/agentarium:dashboard`
+> *"coach, review my prompts"*  ·  *"spend report"*  ·  `/agentarium:dashboard`
 
 **Stay up to date:** open `/plugin` → **Marketplaces** → **agentarium** and switch on **auto-update**. (Claude Code only auto-updates its official marketplace unless you do.) Update button greyed out? See [Update isn't showing up](docs/installation.md#update-isnt-showing-up).
 
@@ -190,17 +206,13 @@ After the one-line installer, run `agentarium vscode` in a project folder. It wr
 Plugins can't be installed on the web. Commit the coach to your repo instead: `npx skills@latest add andrew44/agentarium --skill coach --copy`
 </details>
 
-### Moving from tokenomics
-
-agentarium is what tokenomics became. Install it as above, then `agentarium import` brings your history and settings over from `~/.tokenomics` (the one-line installer does it for you) and leaves tokenomics's files as they are (pennywise is sommelier now, spendlens is till, and the import renames their settings and history to match). Then remove tokenomics (`/plugin uninstall tokenomics@tokenomics`), or both run every hook. [What comes over, and what changed name →](docs/installation.md#moving-from-tokenomics)
-
 Full details, updating and removing: **[Installation guide](docs/installation.md)**.
 
 ---
 
 ## 🧩 Or pick and choose
 
-Every piece works on its own. Grab just what you want:
+Every piece works on its own:
 
 | I only want... | Run this |
 |---|---|
@@ -247,7 +259,7 @@ Every automatic helper has a switch, and every switch is an environment variable
 | ✋ hold-up | `AGENTARIUM_HOLDUP` | `block` (pause a prompt of 10,000 tokens or more once; send it again to go ahead) · `warn` · `off`. `AGENTARIUM_HOLDUP_MIN_TOKENS` sets the size; `AGENTARIUM_HOLDUP_BROAD` (`block` · `warn` · `off`, as `AGENTARIUM_HOLDUP` unless set) covers a prompt that is too broad. |
 | 🥗 diet | `AGENTARIUM_DIET` | `block` · `warn` · `off` |
 | 🥗 diet, learning | `AGENTARIUM_DIET_LEARN` | `on` (record how much each program prints, by name only, and ask for a filter when one keeps flooding the context) · `off` |
-| 🍝 colander | `AGENTARIUM_COLANDER` | `on` · `off`. `AGENTARIUM_COLANDER_COMMANDS` adds your own programs (e.g. `ci.sh,just`); `# colander-off` on a command shows all of it |
+| 🥣 colander | `AGENTARIUM_COLANDER` | `on` · `off`. `AGENTARIUM_COLANDER_COMMANDS` adds your own programs (e.g. `ci.sh,just`); `# colander-off` on a command shows all of it |
 | 🥡 doggybag | `AGENTARIUM_DOGGYBAG` | `on` · `off` (no packing, no watching) |
 | 🥡 doggybag, loading the note | `AGENTARIUM_DOGGYBAG_INJECT` | `1` (a new session or `/clear` loads it) · `0` (only says it's there) |
 | 🥡 doggybag, the first cold prompt | `AGENTARIUM_DOGGYBAG_COLD` | `warn` · `block` (pause once) · `off` |
@@ -303,23 +315,21 @@ sommelier picks the model; the controller runs it with budget, haggle and the gu
 |---|---|---|:---:|:---:|:---:|
 | 🍷 | **[sommelier](docs/reference.md#sommelier)** ⭐ | The flagship. Model router: scores every prompt and sends it to the model that suits it (Haiku for a hello-world, Opus for architecture), only when the saving beats the hand-off, harder down as a budget runs out, back up when an answer didn't land, and it learns from both. A hook, or a background proxy (`agentarium router on`). | hook + tool | ✅ | ❌ |
 | 💳 | **[budget](docs/reference.md#budget)** | Daily and per-session limits in your currency. Warns at 80%, pauses at 100%. On Copilot, **premium** is its counterpart: the monthly premium-request allowance. | hook | ✅ | ❌ |
-| ✋ | **[hold-up](docs/reference.md#hold-up)** | *Should that be a file?* Pauses a prompt that pastes in a huge log, data dump, diff, source file or document (10,000 tokens and up) before it joins the conversation, says what carrying it costs at every later step and what to do instead: point at the file and let the agent grep it. Also pauses a short prompt that is blatantly too broad ("refactor the whole codebase", "fix all the bugs") with no file, function or error named. Send it again to go ahead. In VS Code too, without the money. | hook | ✅ | ❌ |
-| 🤝 | **[haggle](docs/reference.md#haggle)** | *Is this task worth £2?* Quotes a task before it starts (input, output and tool costs), warns when it runs over, and with `haggle £2:` stops the agent at the agreed price until you approve more. | skill + hook | ✅ | ❌ |
+| ✋ | **[hold-up](docs/reference.md#hold-up)** | Pauses a prompt that pastes in a huge log, data dump, diff, source file or document (10,000 tokens and up) before it joins the conversation, says what carrying it costs at every later step and what to do instead: point at the file and let the agent grep it. Also pauses a short prompt that is blatantly too broad ("refactor the whole codebase", "fix all the bugs") with no file, function or error named. Send it again to go ahead. In VS Code too, without the money. | hook | ✅ | ❌ |
+| 🤝 | **[haggle](docs/reference.md#haggle)** | Quotes a task before it starts (input, output and tool costs), warns when it runs over, and with `haggle £2:` stops the agent at the agreed price until you approve more. | skill + hook | ✅ | ❌ |
 | 🥗 | **[diet](docs/reference.md#diet)** | Stops tool calls that would flood the context (whole lockfiles, unbounded logs) and tells the AI to ask for less. Records how much each program actually prints (sizes only), and learns the commands that flood your own projects. | hook | ✅ | ✅ |
-| 🍝 | **[colander](docs/reference.md#colander)** | *Why is the agent reading 400 passing tests?* When a test run, build, lint or install succeeds, the model gets the summary, the warnings and anything that failed, not the passing tests, progress bars and download chatter. The full output is saved for the agent to grep, so it never runs the suite again to find a line. | hook + tool | ✅ | ✅ |
+| 🥣 | **[colander](docs/reference.md#colander)** | When a test run, build, lint or install succeeds, the model gets the summary, the warnings and anything that failed, not the passing tests, progress bars and download chatter. The full output is saved for the agent to grep, so it never runs the suite again to find a line. | hook + tool | ✅ | ✅ |
 | 🦫 | **[groundhog](docs/reference.md#groundhog)** | Catches the AI going round in circles (the same call again, a command failing over and over, edits made and undone) and makes it change strategy. | hook + skill | ✅ | ✅ |
-| 🐴 | **[blinkers](docs/reference.md#blinkers)** | *Is the AI doing more than I asked?* Spots unrequested docs, tests, dependency and config changes, unrelated refactors and stray files, and asks before expanding the scope. | hook + skill | ✅ | ✅ |
-| ⚓ | **[ballast](docs/reference.md#ballast)** | *Am I dragging the last task into this one?* Notices when you start a new task in a heavy conversation and says what the old context costs per step, with `/clear` or `/compact` as the way out. | hook + skill | ✅ | ❌ |
+| 🐴 | **[blinkers](docs/reference.md#blinkers)** | Spots unrequested docs, tests, dependency and config changes, unrelated refactors and stray files, and asks before expanding the scope. | hook + skill | ✅ | ✅ |
+| ⚓ | **[ballast](docs/reference.md#ballast)** | Notices when you start a new task in a heavy conversation and says what the old context costs per step, with `/clear` or `/compact` as the way out. | hook + skill | ✅ | ❌ |
 | 🥡 | **[doggybag](docs/reference.md#doggybag)** | Packs a free "where we got to" note into `.doggybag/` in your project just before the cache goes cold; `/clear` picks it straight back up. It packs one before compaction too, and loads it back after, for the file names and decisions a summary drops. | hook | ✅ | ✅ |
-| 🦜 | **[parrot](docs/reference.md#parrot)** | *What do I keep telling it?* Spots the rules, corrections and prompts you repeat session after session (hashes only) and turns each into a CLAUDE.md line or a slash command. | hook + skill | ✅ | ❌ |
-| 🎣 | **[fishingrod](docs/reference.md#fishingrod)** | *Why is that expensive, and what do I do instead?* The first 3 times each notice above comes up, it also says why it costs what it does and what to type next time, then shrinks to a pointer. `agentarium fishingrod` lists every lesson. | tool | ✅ | ❌ |
-| 💥 | **[cache-buster](docs/reference.md#cache-buster)** | *Will this edit make the cache start again?* Before an edit to CLAUDE.md (or a file it imports), settings, the MCP server list or a skill mid-session, prices the cache rebuild it causes and lets you decide. `ask` confirms first. | hook + skill | ✅ | ❌ |
-| 🧑‍🍳 | **[too-many-cooks](docs/reference.md#too-many-cooks)** | *Is this subagent worth sending?* Catches a subagent briefed on work one is already doing, one sent for a single lookup or too many in one turn, priced at what your subagents really cost (measured when each one stops). | hook + skill | ✅ | ❌ |
-| 🫖 | **[kettle](docs/reference.md#kettle)** | *How long have I got?* When the assistant stops to wait for you, a terminal notification says how long the cache stays warm and what's at risk: `3:20 to reply before the cache goes cold (about £0.23 at risk)`. | hook | ✅ | ❌ |
+| 🦜 | **[parrot](docs/reference.md#parrot)** | Spots the rules, corrections and prompts you repeat session after session (hashes only) and turns each into a CLAUDE.md line or a slash command. | hook + skill | ✅ | ❌ |
+| 🎣 | **[fishingrod](docs/reference.md#fishingrod)** | The first 3 times each notice above comes up, it also says why it costs what it does and what to type next time, then shrinks to a pointer. `agentarium fishingrod` lists every lesson. | tool | ✅ | ❌ |
+| 💥 | **[cache-buster](docs/reference.md#cache-buster)** | Before an edit to CLAUDE.md (or a file it imports), settings, the MCP server list or a skill mid-session, prices the cache rebuild it causes and lets you decide. `ask` confirms first. | hook + skill | ✅ | ❌ |
+| 🧑‍🍳 | **[too-many-cooks](docs/reference.md#too-many-cooks)** | Catches a subagent briefed on work one is already doing, one sent for a single lookup or too many in one turn, priced at what your subagents really cost (measured when each one stops). | hook + skill | ✅ | ❌ |
+| 🫖 | **[kettle](docs/reference.md#kettle)** | When the assistant stops to wait for you, a terminal notification says how long the cache stays warm and what's at risk: `3:20 to reply before the cache goes cold (about £0.23 at risk)`. | hook | ✅ | ❌ |
 
 ### 🔭 Look forward: what's coming, and what to do about it
-
-Live, on screen, between turns.
 
 | | Helper | What it does | Kind | Claude Code | Copilot CLI |
 |---|---|---|:---:|:---:|:---:|
@@ -327,33 +337,33 @@ Live, on screen, between turns.
 | 📈 | **[dashboard](docs/reference.md#dashboard)** | A local web view of where your tokens and money went, split by OPEX/CAPEX, project and day, and **what agentarium did**: every prompt sommelier routed and every flood, loop and cache rebuild a guard stopped, with the saving. | tool | ✅ | ✅ |
 | 📊 | **[spend-report](docs/reference.md#spend-report)** | "Spend report" gets you the week's spend, OPEX vs CAPEX, costliest sessions, and three ways to spend less. | skill | ✅ | ❌ |
 | 🧑‍🏫 | **[coach](docs/reference.md#coach)** | Reads your conversation and tells you where tokens were wasted, with the fixes and a rewrite of your weakest prompt. | skill | ✅ | ❌ |
-| 🔮 | **[crystal-ball](docs/reference.md#crystal-ball)** | *What will this cost?* Simulates a team's monthly AI spend across every model and provider before you adopt an agentic workflow. | skill + tool | ✅ | ✅ |
-| 🍽️ | **[all-you-can-eat](docs/reference.md#all-you-can-eat)** | *Am I on the right plan?* Your month of work at API prices against pay-as-you-go, Pro and Max, with the bursts where usage limits bite. | skill + tool | ✅ | ❌ |
-| 🏪 | **[bazaar](docs/reference.md#bazaar)** | *Where is the same capability cheapest?* Prices your actual workload (input, output and cached tokens) across providers, weighs quality, latency and availability, and recommends the best value per successful task. | skill + tool | ✅ | ❌ |
-| 🧪 | **[dry-run](docs/reference.md#dry-run)** | *What will this cost before I install it?* Prices a skill, plugin or MCP server: the tokens it adds to every request and what that comes to a month at your own pace. | skill + tool | ✅ | ❌ |
-| ⚖️ | **[rate-my-prompt](docs/reference.md#rate-my-prompt)** (alias **judge**) | *Will this prompt be expensive?* Scores a prompt out of 10 on five cost criteria (points at the code, says what done looks like, one bounded task, no padding, asks for lean output), gives the fix for each weak one and a tighter rewrite. | skill + tool | ✅ | ✅ |
+| 🔮 | **[crystal-ball](docs/reference.md#crystal-ball)** | Simulates a team's monthly AI spend across every model and provider before you adopt an agentic workflow. | skill + tool | ✅ | ✅ |
+| 🍽️ | **[all-you-can-eat](docs/reference.md#all-you-can-eat)** | Your month of work at API prices against pay-as-you-go, Pro and Max, with the bursts where usage limits bite. | skill + tool | ✅ | ❌ |
+| 🏪 | **[bazaar](docs/reference.md#bazaar)** | Prices your actual workload (input, output and cached tokens) across providers, weighs quality, latency and availability, and recommends the best value per successful task. | skill + tool | ✅ | ❌ |
+| 🧪 | **[dry-run](docs/reference.md#dry-run)** | Prices a skill, plugin or MCP server: the tokens it adds to every request and what that comes to a month at your own pace. | skill + tool | ✅ | ❌ |
+| ⚖️ | **[rate-my-prompt](docs/reference.md#rate-my-prompt)** (alias **judge**) | Scores a prompt out of 10 on five cost criteria (points at the code, says what done looks like, one bounded task, no padding, asks for lean output), gives the fix for each weak one and a tighter rewrite. | skill + tool | ✅ | ✅ |
 
-### ✅ Prove and audit: did it work, and where is it still leaking?
+### ✅ Prove and audit
 
 The three proof features, then **`agentarium audit`**, which runs every leak check at once and puts the biggest money first. Each check is also its own command, by its name (`agentarium bang-for-buck`) or as one word (`agentarium bangforbuck`).
 
 | | Helper | What it does | Kind | Claude Code | Copilot CLI |
 |---|---|---|:---:|:---:|:---:|
-| 💷 | **[bang-for-buck](docs/reference.md#bang-for-buck)** | *Is the AI delivering value for the money?* Cost per completed feature, bug fixed, passing test suite and successful agent task, and which model gives the cheapest **successful** result. | skill + hook | ✅ | ❌ |
-| 🕵️ | **[sherlock](docs/reference.md#sherlock)** | *Where is the money disappearing?* A forensic audit of what the agent did: repeated reads, redundant calls, rephrased searches, unused output, overlapping or needless subagents, each costed. | skill + hook | ✅ | ❌ |
-| 👅 | **[taste-test](docs/reference.md#taste-test)** | *Did the optimisation damage quality?* Compares two runs of a task on cost, tests, lint and type checks, and gives a quality-adjusted saving. | skill + tool | ✅ | ❌ |
-| 🏷️ | **[receipt](docs/reference.md#receipt)** | *What did this branch cost?* Adds up every Claude Code request made on the current git branch (sessions and subagents), as a commit trailer (`AI-Cost: £1.42 (3 sessions, 38 requests, 71% cache reads)`) or a table for the pull request. | skill + tool | ✅ | ❌ |
-| 🔦 | **[audit](docs/reference.md#audit)** | *Where is it still leaking?* Runs pack-light, waffle, cold-snap, ballast, spring-clean, deadwood, groundhog, parrot and waistline in one go and leads with the biggest money. | skill + tool | ✅ | partly |
-| 🧾 | **[split-the-bill](docs/reference.md#split-the-bill)** | *Who or what is consuming the budget?* Spend by project, developer, agent and subagent, task category, model, provider and successful vs abandoned work, with a CSV for finance. | skill + tool | ✅ | counted |
-| 🧳 | **[pack-light](docs/reference.md#pack-light)** | *What does every request carry before I type?* Measures the fixed load (system prompt, MCP tools, skills, instructions) from your sessions, what re-reading it costs, and which MCP servers and skills you never use. | skill + tool | ✅ | config only |
-| 🧇 | **[waffle](docs/reference.md#waffle)** | *Am I paying for words I don't read?* Output costs 5x input: splits it into replies, edits and thinking, and costs the long replies, recaps and whole-file rewrites, with the fix for each. | skill + tool | ✅ | ❌ |
-| 🥶 | **[cold-snap](docs/reference.md#cold-snap)** | *Why did the cache go cold?* Every time the prompt cache was rebuilt mid-conversation (a break, a model switch, a changed CLAUDE.md or MCP server), what each cost over a warm read, and whether the 1-hour cache would pay off. | skill + tool | ✅ | ❌ |
+| 💷 | **[bang-for-buck](docs/reference.md#bang-for-buck)** | Cost per completed feature, bug fixed, passing test suite and successful agent task, and which model gives the cheapest **successful** result. | skill + hook | ✅ | ❌ |
+| 🕵️ | **[sherlock](docs/reference.md#sherlock)** | A forensic audit of what the agent did: repeated reads, redundant calls, rephrased searches, unused output, overlapping or needless subagents, each costed. | skill + hook | ✅ | ❌ |
+| 👅 | **[taste-test](docs/reference.md#taste-test)** | Compares two runs of a task on cost, tests, lint and type checks, and gives a quality-adjusted saving. | skill + tool | ✅ | ❌ |
+| 🏷️ | **[receipt](docs/reference.md#receipt)** | Adds up every Claude Code request made on the current git branch (sessions and subagents), as a commit trailer (`AI-Cost: £1.42 (3 sessions, 38 requests, 71% cache reads)`) or a table for the pull request. | skill + tool | ✅ | ❌ |
+| 🔦 | **[audit](docs/reference.md#audit)** | Runs pack-light, waffle, cold-snap, ballast, spring-clean, deadwood, groundhog, parrot and waistline in one go and leads with the biggest money. | skill + tool | ✅ | partly |
+| 🧾 | **[split-the-bill](docs/reference.md#split-the-bill)** | Spend by project, developer, agent and subagent, task category, model, provider and successful vs abandoned work, with a CSV for finance. | skill + tool | ✅ | counted |
+| 🧳 | **[pack-light](docs/reference.md#pack-light)** | Measures the fixed load (system prompt, MCP tools, skills, instructions) from your sessions, what re-reading it costs, and which MCP servers and skills you never use. | skill + tool | ✅ | config only |
+| 🧇 | **[waffle](docs/reference.md#waffle)** | Output costs 5x input: splits it into replies, edits and thinking, and costs the long replies, recaps and whole-file rewrites, with the fix for each. | skill + tool | ✅ | ❌ |
+| 🥶 | **[cold-snap](docs/reference.md#cold-snap)** | Every time the prompt cache was rebuilt mid-conversation (a break, a model switch, a changed CLAUDE.md or MCP server), what each cost over a warm read, and whether the 1-hour cache would pay off. | skill + tool | ✅ | ❌ |
 | 🧹 | **[spring-clean](docs/reference.md#spring-clean)** | Audits CLAUDE.md, AGENTS.md and friends for duplicated, outdated, bloated and contradictory instructions, with the saving from cleaning them up. | skill + tool | ✅ | ✅ |
-| 🪵 | **[deadwood](docs/reference.md#deadwood)** | *What did we pay for that produced nothing?* A monthly report of spend on failed, discarded and abandoned work, repeated debugging and unused files. | skill + tool | ✅ | counted |
-| 📏 | **[waistline](docs/reference.md#waistline)** | *Am I getting worse value than last month?* Cost-regression checks on equivalent work: context creep, new expensive tools, model changes. Fails CI on cost creep. | skill + hook + CI | ✅ | ❌ |
+| 🪵 | **[deadwood](docs/reference.md#deadwood)** | A monthly report of spend on failed, discarded and abandoned work, repeated debugging and unused files. | skill + tool | ✅ | counted |
+| 📏 | **[waistline](docs/reference.md#waistline)** | Cost-regression checks on equivalent work: context creep, new expensive tools, model changes. Fails CI on cost creep. | skill + hook + CI | ✅ | ❌ |
 | 🧮 | **[till](docs/reference.md#till)** | Silently labels each session **OPEX** (running things) or **CAPEX** (building things) and logs tokens and cost. | hook | ✅ | ✅ |
 
-> **Skills** run when you ask. **Hooks** run automatically. **Tools** you run yourself. Not sure which you need? → [Skills, tools and hooks](docs/skills-tools-and-hooks.md)
+> **Skills** run when you ask. **Hooks** run automatically. **Tools** you run yourself. [Skills, tools and hooks](docs/skills-tools-and-hooks.md) says which to reach for when.
 
 ---
 
@@ -361,7 +371,7 @@ The three proof features, then **`agentarium audit`**, which runs every leak che
 
 ### sommelier routes the over-specced prompt
 
-You ask for a hello-world on the priciest model. sommelier scores it SIMPLE and routes it to Haiku without you lifting a finger (and routes an architecture question *up* if you're on Haiku):
+You ask for a hello-world on the priciest model. sommelier scores it SIMPLE and routes it to Haiku (and routes an architecture question *up* if you're on Haiku):
 
 ```text
 sommelier: routing down to Haiku (SIMPLE, score -0.25, saves ~£0.07 after the hand-off) instead of Opus.
@@ -371,13 +381,13 @@ you:       that didn't work, the test still fails
 sommelier: the last answer came from Haiku and it didn't land, so Opus takes this one itself.
 ```
 
-You don't have to say it. If the routed work ended on a failing test, was reverted, or groundhog caught it looping, the next prompt gets the same treatment:
+The same happens without your saying so when the routed work ended on a failing test, was reverted, or groundhog caught it looping:
 
 ```text
 sommelier: the last answer came from Haiku and the last check it ran failed, so Opus takes this one itself.
 ```
 
-Want true per-request routing, like an auto-router, with no hand-off at all? `agentarium router on`. The proxy runs in the background, Claude Code is pointed at it, and every turn goes upstream on the right model, cache-aware, with fallback. `agentarium router status` shows what it has saved; `agentarium router off` undoes it.
+For per-request routing with no hand-off, `agentarium router on` starts a proxy in the background and points Claude Code at it: every turn goes upstream on the right model, cache-aware, with fallback. `agentarium router status` shows what it has saved; `agentarium router off` undoes it.
 
 ### diet stops the context flood
 
@@ -417,9 +427,9 @@ read part of it rather than running the command again.]
 
 Warnings, deprecations, skipped tests and anything that failed stay in. The same goes for builds, linters and installs: `cargo build` keeps its warnings and drops the `Compiling` lines, and `npm ci` keeps the vulnerability count and shows the first three of forty deprecation warnings, then a count. A command that fails reaches the model whole. `npm test 2>&1 | agentarium colander strain` shows what the model would get from any output.
 
-### doggybag saves you from the cold-cache tax
+### doggybag packs a note before the cache goes cold
 
-Step away for a coffee and the prompt cache expires; carrying on means paying to reload everything. Sixty seconds before that happens, doggybag packs `.doggybag/latest.md` in your project (branch, changes, tasks, last requests) using **plain code, zero tokens**. The folder ignores itself in git. Come back, and your next prompt tells you:
+After a break of more than five minutes the prompt cache expires, and the next prompt pays to write the whole conversation to it again. Sixty seconds before that happens, doggybag packs `.doggybag/latest.md` in your project (branch, changes, tasks, last requests) using **plain code, zero tokens**. The folder ignores itself in git. Come back, and your next prompt tells you:
 
 ```text
 doggybag: the prompt cache went cold 42 min ago, so this prompt re-writes about 180,000 tokens (about £0.71).
@@ -444,7 +454,7 @@ will not change the answer. Stop and change strategy: re-read the error, say wha
 not work, form a different hypothesis, or ask the user for help. That loop has cost about £0.38 so far.
 ```
 
-### bang-for-buck measures the result, not the tokens
+### bang-for-buck measures cost per result
 
 ```text
 £0.84 per session that got something done (-12% vs before). 41 of 52 sessions produced a result.
@@ -580,29 +590,45 @@ Spend in your currency, split OPEX / CAPEX by day and project, and a line for ea
 
 ## 🧭 How it fits together
 
+The decision logic is written once and shared by every assistant. Each platform's adapter translates its hook messages, the controller runs the helpers (mods) subscribed to the event, and the shared services decide, price and record.
+
 ```mermaid
 flowchart LR
-    You(["You + your AI assistant"]) -->|every prompt| G["🎛️ controller: 🍷 sommelier · 💳 budget · ✋ hold-up · 🤝 haggle · ⚓ ballast · 🥡 doggybag · 🦜 parrot<br/><i>one decision: which model, worth it, should that paste be a file, carrying old work?</i>"]
-    You -->|every tool call| D["🥗 diet<br/><i>is this too big?</i>"]
-    You -->|every test run, build, install| CO["🍝 colander<br/><i>what's worth reading?</i>"]
+    CC["Claude Code<br/>9 hook events + transcript"] --> AC["Claude Code adapter"]
+    CP["Copilot CLI<br/>5 hook events"] --> AP["Copilot adapter"]
+    VS["Copilot in VS Code<br/>7 hook events"] --> AV["VS Code adapter"]
+    AC & AP & AV -->|"one HookInput"| CT{{"controller<br/>one process per event"}}
+    CT --> M["mods subscribed to the event<br/>diet · groundhog · sommelier · colander ..."]
+    M -->|"decisions"| CT
+    M <--> S[("shared services<br/>cost · telemetry · outcome · policy · insights<br/>till.db")]
+    CT -->|"one output, in the platform's own shape"| CC & CP & VS
+```
+
+And what each helper watches for:
+
+```mermaid
+flowchart LR
+    You(["You + your AI assistant"]) -->|every prompt| G["🎛️ controller: 🍷 sommelier · 💳 budget · ✋ hold-up · 🤝 haggle · ⚓ ballast · 🥡 doggybag · 🦜 parrot<br/><i>one decision: the model, the price, an oversized paste, old context carried over</i>"]
+    You -->|every tool call| D["🥗 diet<br/><i>output too big to read whole</i>"]
+    You -->|every test run, build, install| CO["🥣 colander<br/><i>the lines worth reading</i>"]
     You -->|every turn| S["🧮 till · 🥡 doggybag<br/><i>record it, pack it up</i>"]
     S --> DB[("~/.agentarium/<br/>till.db")]
     DB --> R["📊 spend-report"]
     DB --> W["📈 dashboard"]
     You -.->|live| B["📟 status line / band"]
-    You -.->|on request| C["🔦 audit: 🧳 pack-light · 🧇 waffle · 🥶 cold-snap · 🧹 spring-clean ...<br/>🧑‍🏫 coach<br/><i>where is it still leaking?</i>"]
-    DB --> A["🍽️ all-you-can-eat · 🧪 dry-run<br/><i>right plan? worth installing?</i>"]
+    You -.->|on request| C["🔦 audit: 🧳 pack-light · 🧇 waffle · 🥶 cold-snap · 🧹 spring-clean ...<br/>🧑‍🏫 coach<br/><i>what still leaks, and where</i>"]
+    DB --> A["🍽️ all-you-can-eat · 🧪 dry-run<br/><i>plan fit, cost of an install</i>"]
     DB --> RC["🏷️ receipt<br/><i>what this branch cost</i>"]
-    You -->|every tool call| L["🦫 groundhog · 🤝 haggle<br/><i>going in circles? over the price?</i>"]
+    You -->|every tool call| L["🦫 groundhog · 🤝 haggle<br/><i>loops, the agreed price</i>"]
     DB -.->|learns| G
     DB --> V["💷 bang-for-buck · 📏 waistline · 🕵️ sherlock<br/><i>value, creep, waste</i>"]
-    You -->|every edit| BL["🐴 blinkers · 💥 cache-buster<br/><i>did you ask for this? will it cool the cache?</i>"]
-    You -->|every subagent| TM["🧑‍🍳 too-many-cooks<br/><i>is one already on it?</i>"]
+    You -->|every edit| BL["🐴 blinkers · 💥 cache-buster<br/><i>edits beyond the task, edits that restart the cache</i>"]
+    You -->|every subagent| TM["🧑‍🍳 too-many-cooks<br/><i>work already being done</i>"]
     You -.->|while you're away| K["🫖 kettle<br/><i>how long the cache stays warm</i>"]
     DB --> X["🧾 split-the-bill · 🪵 deadwood · 🏪 bazaar · 🔮 crystal-ball<br/><i>who spent it, what was wasted,<br/>where it's cheaper, what's next</i>"]
 ```
 
-**OPEX or CAPEX?** till answers the question finance teams keep asking: *how much of our AI spend goes on building things, and how much on keeping them running?* It scores the words in your prompts, the tools the AI used and the skills it ran. [How it decides →](docs/reference.md#how-it-decides)
+**OPEX or CAPEX.** till labels each session as running things (OPEX) or building things (CAPEX), from the words in your prompts, the tools the AI used and the skills it ran, so finance can see how AI spend divides between the two. [How it decides →](docs/reference.md#how-it-decides)
 
 ---
 
@@ -613,20 +639,22 @@ flowchart LR
 - **No prompt text stored** unless you opt in (`AGENTARIUM_STORE_PROMPT=1`).
 - **Strained output kept for a day, for the agent only.** colander saves the full output of a command it strained to `~/.agentarium/colander/` (readable only by you, the newest 30, deleted after 24 hours) so the agent can grep it. The database gets the program's name and token counts, never the command or its output.
 - **Nothing leaves your machine** unless you switch on the optional [AI classifier](docs/reference.md#optional-let-an-ai-model-decide), which redacts first and works with local models.
-- **Never in the way.** Hooks fail silently to a log file. Every guard-rail has a one-step override and a `warn` / `off` switch.
+- **Fails quietly.** Hooks fail silently to a log file. Every guard-rail has a one-step override and a `warn` / `off` switch.
 - **No runtime dependencies.** Node.js built-ins only (SQLite included). Nothing to `npm install` to use it, nothing to audit but this repo. TypeScript is the one dependency, for development only ([Dependencies](#-dependencies)).
 
 ---
 
 ## 📦 Dependencies
 
-agentarium is written in **TypeScript**. Node.js runs the `.ts` files directly (Node 22.18+ strips the types itself), so there is no build step and nothing is compiled or bundled.
+agentarium is written in **TypeScript**, compiled by Node.js itself: Node 22.18+ strips the types, and agentarium's launcher (`scripts/launch.mjs`) keeps each file's compiled JavaScript in `~/.agentarium/cache/js` so the next hook run skips the compiler. There is nothing to build before you use it, nothing bundled and nothing to install from npm.
 
 | | Dependency | Version | What it's for |
 |---|---|---|---|
 | Runtime | [**Node.js**](https://nodejs.org) | 22.18 or newer | Runs every hook, skill and tool. Its built-in `node:sqlite` holds your data. The [one-line installer](#github-copilot-cli-or-no-nodejs-the-one-line-installer) fetches a private copy if you don't have it. |
 | Development | [**TypeScript**](https://www.typescriptlang.org) (`typescript`) | ^5.9 | Type-checks the code: `npm run typecheck`. |
 | Development | `@types/node` | ^22.18 | Node.js type definitions for the type-check. |
+
+`npm run build` compiles every file the way the launcher does (and `node scripts/build.ts --out dist` writes the whole tree as plain JavaScript, if you want to vendor or read it), and checks the hook files match the [mod catalogue](scripts/mods.ts).
 
 Nothing is installed from npm to *use* agentarium: the plugin, the hooks and the installers only need Node.js. The dev dependencies in [`package.json`](package.json) are for working on it.
 
@@ -647,22 +675,27 @@ Nothing is installed from npm to *use* agentarium: the plugin, the hooks and the
 | 💡 | [**Saving tokens**](docs/saving-tokens.md) | Practical habits for spending less, with worked examples |
 | 🛠️ | [**Helper reference**](docs/reference.md) | Every helper in full detail, plus querying your data |
 | ⚙️ | [**Configuration**](docs/configuration.md) | Every setting, currency and prices |
-| 🏗️ | [**Architecture**](docs/architecture.md) | How it's built, and how to contribute |
+| 🏗️ | [**Architecture**](docs/architecture.md) | The shared engine, the adapters, the controller and the mods |
+| 🤝 | [**Contributing**](CONTRIBUTING.md) | TypeScript first: writing a hook or a mod, adding a platform, building and testing |
+| 🧱 | [**The TypeScript-first migration**](docs/migration.md) | What changed in the engine, what moved, what stayed in Bash and why |
 
 ---
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. The tests need nothing installed; the type-check needs TypeScript:
+Issues and pull requests are welcome. Everything but the type-check runs on Node.js alone:
 
 ```bash
 npm test                          # node:test, Node.js 22.18+
-npm install && npm run typecheck  # tsc --noEmit
+npm run lint                      # the house rules, settings and the mod catalogue
+npm run build                     # every file compiles; the hook files match the catalogue
+npm install && npm run typecheck  # tsc, strict
+claude plugin test .              # the band and the pane (mods)
 ```
 
-Start with [Architecture](docs/architecture.md). Each pull request gets its version bumped by a workflow before it merges, and merging to `main` publishes that version as a release once the tests pass ([Releasing](docs/architecture.md#releasing)).
+Start with the [contributing guide](CONTRIBUTING.md): the language policy, a minimal hook and a minimal mod, and how to add a platform. Then [Architecture](docs/architecture.md). Each pull request gets its version bumped by a workflow before it merges, and merging to `main` publishes that version as a release once the tests pass ([Releasing](docs/architecture.md#releasing)).
 
-Using an AI assistant on this repo? The house rules (UK English, no Oxford commas or em-dashes, plain writing, keep this README current) are in [`.github/copilot-instructions.md`](.github/copilot-instructions.md). Copilot reads that file directly and [`CLAUDE.md`](CLAUDE.md) imports it for Claude Code, so there is one copy to maintain.
+AI assistants working on this repo follow the house rules (UK English, no Oxford commas or em-dashes, plain writing, keep this README current) in [`.github/copilot-instructions.md`](.github/copilot-instructions.md). Copilot reads that file directly and [`CLAUDE.md`](CLAUDE.md) imports it for Claude Code, so there is one copy to maintain.
 
 ## ☕ Support
 
@@ -682,7 +715,7 @@ If agentarium saves you more than the price of a coffee, consider buying me one:
 
 ## 🏁 Quick start
 
-Convinced? In Claude Code:
+In Claude Code:
 
 ```text
 /plugin install agentarium --marketplace andrew44/agentarium
@@ -690,7 +723,7 @@ Convinced? In Claude Code:
 
 Then say *"coach, review my prompts"*. On Copilot CLI or without Node.js, use the [one-line installer](#github-copilot-cli-or-no-nodejs-the-one-line-installer).
 
-Want only some of it? See [pick and choose](#-or-pick-and-choose). Anything else: [Installation guide](docs/installation.md).
+For individual pieces see [pick and choose](#-or-pick-and-choose); for everything else, the [Installation guide](docs/installation.md).
 
 ---
 

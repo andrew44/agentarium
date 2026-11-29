@@ -28,6 +28,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeF
 import { basename, join } from 'node:path'
 
 import { defaultDbPath } from '../agentarium/config.ts'
+import type { HookHandler } from '../agentarium/core/index.ts'
 import * as currency from '../agentarium/engine/currency.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import * as ledger from '../agentarium/engine/ledger.ts'
@@ -36,6 +37,7 @@ import * as store from '../agentarium/engine/store.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { getAdapter } from '../agentarium/platform/registry.ts'
 import { argValue, errText, isMain, logErr, now, today, type Obj } from '../agentarium/util.ts'
+import { hook } from './mods.ts'
 
 const MIN_SESSIONS = 3                  // fewer than this on either side: not enough to call a trend
 const MATERIAL_TOKENS = 2_000           // tool output per session below this is noise
@@ -196,41 +198,34 @@ function threshold(args: string[]): number {
   return Number.isFinite(v) && v > 0 ? v : 15
 }
 
-function nudge(source: string): void {
-  const mode = (process.env.AGENTARIUM_WAISTLINE ?? 'on').trim().toLowerCase()
-  if (mode === 'off') return
-  const dbPath = defaultDbPath()
+/** Session start: once a day, say so when spend per result has crept up on the week before. */
+const nudge: HookHandler = (_input, ctx) => {
+  if (ctx.setting('AGENTARIUM_WAISTLINE') === 'off') return
+  const dbPath = ctx.dbPath
+  if (!existsSync(dbPath)) return
+  const db = store.connect(dbPath)
   try {
-    if (!existsSync(dbPath)) return
-    const db = store.connect(dbPath)
-    try {
-      db.exec('CREATE TABLE IF NOT EXISTS waistline_events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, day TEXT, action TEXT, detail TEXT)')
-      if (db.get('SELECT 1 FROM waistline_events WHERE day=?', today())) return
-      db.run('INSERT INTO waistline_events(ts,day,action,detail) VALUES(?,?,?,?)', now(), today(), 'checked', null)
-    } finally {
-      db.close()
-    }
-    const [before, after] = periods(dbPath, 7)
-    const res = compare(metrics(before), metrics(after), threshold([]))
-    const worst = res.checks.filter((c) => c.status === 'regression' && c.unit === 'usd').sort((a, b) => b.change_pct - a.change_pct)[0]
-    if (!res.enough_data || !worst) return
-    const [, symbol, rate] = currency.current()
-    const msg = `agentarium waistline: ${worst.name} is up ${worst.change_pct}% on the week before ` +
-      `(${currency.formatMoney(worst.after * rate, symbol)} vs ${currency.formatMoney(worst.before * rate, symbol)}). ` +
-      "Ask for a 'waistline report' to see why."
-    const out = getAdapter(source).notify(msg)
-    if (out) process.stdout.write(JSON.stringify(out) + '\n')
-    withDb(dbPath, (d) => d.run('INSERT INTO waistline_events(ts,day,action,detail) VALUES(?,?,?,?)', now(), today(), 'nudged', worst.name))
-  } catch (e) {
-    logErr(dbPath, `waistline\n${errText(e)}`)
+    db.exec('CREATE TABLE IF NOT EXISTS waistline_events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, day TEXT, action TEXT, detail TEXT)')
+    if (db.get('SELECT 1 FROM waistline_events WHERE day=?', today())) return
+    db.run('INSERT INTO waistline_events(ts,day,action,detail) VALUES(?,?,?,?)', now(), today(), 'checked', null)
+  } finally {
+    db.close()
   }
+  const [before, after] = periods(dbPath, 7)
+  const res = compare(metrics(before), metrics(after), threshold([]))
+  const worst = res.checks.filter((c) => c.status === 'regression' && c.unit === 'usd').sort((a, b) => b.change_pct - a.change_pct)[0]
+  if (!res.enough_data || !worst) return
+  const [, symbol, rate] = currency.current()
+  withDb(dbPath, (d) => d.run('INSERT INTO waistline_events(ts,day,action,detail) VALUES(?,?,?,?)', now(), today(), 'nudged', worst.name))
+  return { action: 'warn', message: `agentarium waistline: ${worst.name} is up ${worst.change_pct}% on the week before ` +
+    `(${currency.formatMoney(worst.after * rate, symbol)} vs ${currency.formatMoney(worst.before * rate, symbol)}). ` +
+    "Ask for a 'waistline report' to see why." }
 }
 
-export function main(args: string[]): number {
-  if (args[0] === 'nudge') {
-    nudge(args[1] ?? 'claude-code')
-    return 0
-  }
+export const hooks = { nudge }
+
+export async function main(args: string[]): Promise<number> {
+  if (args[0] === 'nudge') return hook('waistline', 'nudge', args[1] ?? 'claude-code', { hooks })
   const cur = argValue(args, '--currency')
   if (cur) {
     const c = currency.currencyCode(cur)
@@ -292,4 +287,4 @@ export function main(args: string[]): number {
   return 0
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2))

@@ -1,6 +1,10 @@
 ---
 name: statusline
-description: Installs, updates, checks or removes the agentarium status line (live context fill, tokens, cost and a prompt-cache countdown at the bottom of Claude Code or Copilot CLI in a terminal), turns its row in the band (the same line, directly above the prompt box in the Claude desktop app and VS Code) on or off, and sets their currency or theme. Use when asked to install, set up, turn on, fix, remove or change the status line (statusline), status bar or band.
+description: >-
+  Installs, updates, checks or removes the agentarium status line (live context fill, tokens, cost and a prompt-cache
+  countdown at the bottom of Claude Code or Copilot CLI in a terminal), turns its row in the band (the same line,
+  directly above the prompt box in the Claude desktop app and VS Code) on or off, and sets their currency or theme. Use
+  when asked to install, set up, turn on, fix, remove or change the status line (statusline), status bar or band.
 argument-hint: "[install|uninstall|status|preview|band on|band off] [claude|copilot|both]"
 allowed-tools: Bash(sh *run.sh statusline.ts*), Bash(node *statusline.ts*)
 ---

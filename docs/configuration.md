@@ -2,7 +2,7 @@
 
 # Configuration
 
-agentarium works out of the box. Everything here is optional.
+agentarium needs no configuration. Everything here is optional.
 
 Settings are environment variables. Set them in your shell profile, or in Claude Code's `settings.json` under `"env"`:
 
@@ -79,9 +79,9 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 | `AGENTARIUM_SOMMELIER_OVERHEAD` | `on` | sommelier only routes down when the saving beats the cost of the hand-off. `off` routes anyway. |
 | `AGENTARIUM_SOMMELIER_EVAL` | `hash` | What sommelier keeps of each miss for `router eval --mine`: `hash` (the prompt's hash and score), `text` (the wording too, opt-in) or `off`. |
 | `AGENTARIUM_SOMMELIER_LEARN` | `on` | Use the threshold offsets (and applied tier swaps) that `agentarium router learn` wrote to `~/.agentarium/sommelier_learned.json`. `off` ignores them. |
-| `AGENTARIUM_CONTROLLER_TIMING` | `on` | The controller times each prompt-time helper and keeps the last 20,000 step times in `controller_events`, for `agentarium doctor`. `off` records nothing. |
-| `AGENTARIUM_CONTROLLER_SLOW_MS` | `150` | `agentarium doctor` flags a prompt-time helper whose median time is at least this many milliseconds. |
-| `AGENTARIUM_CONTROLLER_SKIP` | none | Prompt-time helpers the controller leaves out entirely, e.g. `parrot,blinkers`. Each helper's own switch is usually what you want instead. |
+| `AGENTARIUM_CONTROLLER_TIMING` | `on` | The controller times each helper on every event (prompt, tool call, turn end ...) and keeps the last 20,000 step times in `controller_events`, for `agentarium doctor` and the dashboard's Hook overhead panel. `off` records nothing. |
+| `AGENTARIUM_CONTROLLER_SLOW_MS` | `150` | `agentarium doctor` and the dashboard flag a helper whose median time on an event is at least this many milliseconds. |
+| `AGENTARIUM_CONTROLLER_SKIP` | none | Helpers the controller leaves out entirely, on every event, e.g. `parrot,blinkers`. Each helper's own switch is usually what you want instead. |
 | `AGENTARIUM_PROFILE` | none | `frugal`, `balanced` or `quality` (see [Profiles](#profiles-and-the-config-file)). Wins over the budget phase, `"projects"` and `"profile"` in config.json. |
 | `AGENTARIUM_BUDGET_PROFILE` | none | Opt in to a profile for a tight day, e.g. `frugal`: once today's budget passes `AGENTARIUM_BUDGET_WARN`, it applies for the rest of the day, from the next prompt. |
 | `AGENTARIUM_DIET` | `block` | `block`, `warn` (notice only, never stops a call) or `off` for diet. |
@@ -208,8 +208,19 @@ Score thresholds go in `~/.agentarium/router.json` as `"thresholds": {"MEDIUM": 
 | `AGENTARIUM_COPILOT_MULTIPLIER` | `1` | Premium requests one prompt costs on a Copilot model that `AGENTARIUM_COPILOT_MULTIPLIERS` doesn't name, or when the model isn't known. |
 | `AGENTARIUM_COPILOT_MULTIPLIERS` | none | Per-model multipliers, e.g. `claude-haiku-4.5=0.33,gpt-4.1=0,claude-opus=10`. A key matches any model id that contains it; the longest wins. Take the figures from GitHub's page for your plan. Under Copilot Fusion the key for the model it routed to applies. |
 | `AGENTARIUM_COPILOT_HOME` | `COPILOT_HOME`, else `~/.copilot` | Where Copilot CLI keeps `session-state/` and `config.json`, read for the session's model. |
-| `TOKENOMICS_HOME`, `TOKENOMICS_DB` | `~/.tokenomics`, `spendlens.db` in it | Where `agentarium import` looks for a tokenomics install (from the shell or Claude Code's `settings.json` `"env"`). `--from` wins. |
 | `AGENTARIUM_HOME` | `~/.agentarium` | The data folder: the database (unless `AGENTARIUM_DB` says otherwise) and the status line, router, plan, provider and profile settings (`config.json`). |
+
+### Runtime and install
+
+| Setting | Default | What it does |
+|---|---|---|
+| `AGENTARIUM_COMPILE_CACHE` | `on` | Hooks start through `scripts/launch.mjs`, which keeps each TypeScript file's compiled JavaScript in `~/.agentarium/cache/js` and reuses it until the file changes: a hook skips Node's type stripper (about 60 to 80 ms a run). `off` lets Node.js strip the types on every run. |
+| `AGENTARIUM_DEBUG` | off | `1` writes what each hook did to stderr (every mod's notes, warnings and errors), which the assistants keep out of the conversation (Claude Code shows it with `claude --debug`). Errors always go to `till.db.err` either way. |
+| `AGENTARIUM_REPO` | `andrew44/agentarium` | The GitHub repository `install.sh`, `install.ps1`, `agentarium setup` and `agentarium update` fetch, e.g. your team's fork. |
+| `AGENTARIUM_REF` | `main` | The branch, tag or commit they fetch (`v0.0.1`). Setup adds Claude Code's marketplace at the same ref. |
+| `AGENTARIUM_ROOT` | (not a setting) | The placeholder in `vscode-hooks.json` that `agentarium vscode` replaces with the folder agentarium is installed in, when it writes a workspace's `.github/hooks/agentarium.json`. |
+
+Every value is checked: `agentarium doctor` (and `agentarium mods check`) names a setting with a value it doesn't take (`AGENTARIUM_DIET=blok`) and a name nothing reads (`AGENTARIUM_DEIT`, with the setting it probably meant), and says what is used instead.
 
 ---
 

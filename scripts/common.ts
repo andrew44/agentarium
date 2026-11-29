@@ -1,9 +1,5 @@
 /** Small command-line helpers shared by the intelligence-engine tools (split-the-bill, bazaar, crystal-ball, deadwood, blinkers,
  *  pack-light, ballast, waffle, cold-snap, parrot, all-you-can-eat). */
-import { readdirSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-
 import { currencyCode } from '../agentarium/services/cost.ts'
 import { argValue, today } from '../agentarium/util.ts'
 import { shiftDay } from '../agentarium/engine/ledger.ts'
@@ -70,31 +66,5 @@ export const money2 = (key: string, v: unknown) => (typeof v === 'number' && (ke
 export const pctChange = (a: number, b: number) => (b ? Math.round((a - b) / b * 1000) / 10 : null)
 export const write = (s: string) => process.stdout.write(s.endsWith('\n') ? s : s + '\n')
 
-/** Claude Code transcripts (one per session) changed in the last `days` days (0 = all), newest first.
- *  `root` defaults to ~/.claude/projects; subagent transcripts in a session's own folder are skipped. */
-export function recentTranscripts(days: number, root = join(homedir(), '.claude', 'projects'), limit = 500): string[] {
-  const since = days > 0 ? Date.now() - days * 86_400_000 : 0
-  const found: [string, number][] = []
-  const scan = (dir: string, depth: number) => {
-    let entries
-    try {
-      entries = readdirSync(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    for (const e of entries) {
-      const p = join(dir, e.name)
-      if (e.isDirectory() && depth < 1) scan(p, depth + 1)
-      else if (e.isFile() && e.name.endsWith('.jsonl')) {
-        try {
-          const m = statSync(p).mtimeMs
-          if (m >= since) found.push([p, m])
-        } catch {
-          // vanished
-        }
-      }
-    }
-  }
-  scan(root, 0)
-  return found.sort((a, b) => b[1] - a[1]).slice(0, limit).map(([p]) => p)
-}
+/** Claude Code transcripts changed in the last `days` days, newest first (agentarium/engine/transcripts.ts). */
+export { recentTranscripts } from '../agentarium/engine/transcripts.ts'
