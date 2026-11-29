@@ -1,7 +1,7 @@
 {
   "name": "agentarium",
   "private": true,
-  "description": "Make every AI token earn its keep: automated prevention for the whole AI coding session, in Claude Code and GitHub Copilot CLI: stop the spend before it happens, and prove the saving held up.",
+  "description": "agentarium is a suite of hooks, tools and skills that help you make decisions on what you're about to pay, in Claude Code and GitHub Copilot.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

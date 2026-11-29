@@ -2,6 +2,8 @@
 
 # agentarium docs
 
+agentarium is a suite of hooks, tools and skills that help you make decisions on what you're about to pay. These guides cover installing it, the ideas behind it and every part in detail.
+
 ### 🚀 Get going
 
 | Guide | Read it to... |

@@ -15,7 +15,7 @@
 </p>
 
 <h2 align="center">Make every AI token earn its keep.</h2>
-<h3 align="center">Cost control for AI coding in Claude Code and GitHub Copilot: it picks the model for each prompt, stops waste before it is spent, forecasts the next steps and measures what the spend bought.</h3>
+<h3 align="center">agentarium is a suite of hooks, tools and skills that help you make decisions on what you're about to pay.<br>It works in Claude Code and GitHub Copilot: it picks the model for each prompt, stops waste before it is spent, forecasts the next steps and measures what the spend bought.</h3>
 
 <p align="center">
   <a href="#-install"><b>Install</b></a> ·
