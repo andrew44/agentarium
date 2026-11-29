@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="agentarium, the AI agent utility ecosystem: make every AI token earn its keep" width="100%">
+  <img src="docs/assets/banner.svg" alt="agentarium: make every AI token earn its keep. The band above the prompt box shows the model, context fill, spend, the cache countdown, the next steps' forecast, the budget left and the one saving to make" width="100%">
 </p>
 
 <p align="center">
@@ -7,7 +7,7 @@
   <a href="docs/installation.md#github-copilot-cli"><img src="https://img.shields.io/badge/Copilot_CLI-supported-24292F?style=for-the-badge&logo=githubcopilot&logoColor=white" alt="GitHub Copilot CLI supported"></a>
   <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="Written in TypeScript">
   <img src="https://img.shields.io/badge/Node.js-22.18%2B-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 22.18+">
-  <a href="#-dependencies"><img src="https://img.shields.io/badge/dependencies-TypeScript_(dev)-3178C6?style=for-the-badge" alt="Dependencies: TypeScript (dev only)"></a>
+  <a href="#-dependencies"><img src="https://img.shields.io/badge/runtime_dependencies-0-2FB673?style=for-the-badge" alt="No runtime dependencies"></a>
   <br>
   <a href="https://github.com/andrew44/agentarium/releases/latest"><img src="https://img.shields.io/github/v/release/andrew44/agentarium?label=release" alt="Latest release"></a>
   <a href="https://github.com/andrew44/agentarium/actions/workflows/tests.yml"><img src="https://github.com/andrew44/agentarium/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
@@ -43,7 +43,8 @@ Most cost tools are receipts: they tell you what you already paid. **agentarium 
 - 🦜 **Say it once.** Spots the instructions you repeat every session and writes them into CLAUDE.md or a slash command, finds what keeps breaking the prompt cache, and checks you're on the plan that fits your usage.
 - 💷 **Know what you're getting for it.** Cost per feature shipped and bug fixed, a price agreed before a task starts, a forensic audit of wasted steps, cost-regression checks (in CI too), and proof that a cheaper setup didn't cost you quality.
 - 🧾 **Explain it to finance.** Spend by project, developer, agent, model and provider; what produced nothing this month; the cheapest provider for the same work; and a forecast before you roll AI out to a team.
-- 🔒 **Stays on your machine.** One local SQLite file. No account, no telemetry, no packages to install: it's TypeScript that Node.js runs directly.
+- ⚡ **Light on its feet.** One Node.js process per hook event, every guard inside it, and each file's compiled JavaScript kept between runs: a tool call pays about 13 ms of checks, not five process start-ups. [Fast by design →](#-fast-by-design)
+- 🔒 **Stays on your machine.** One local SQLite file. No account, no telemetry, no packages to install: it's TypeScript that Node.js compiles itself.
 
 ---
 
@@ -109,6 +110,21 @@ Prevention is only worth it if the work still lands. These three prove it: what 
 Success is always measured from something that happened (tests green, a commit, a PR, a change accepted, reverted or refused), never inferred from token counts.
 
 <sub>⚠️ Costs shown are estimates, not a bill. Always check your provider's billing page. See the <a href="#disclaimer">disclaimer</a>.</sub>
+
+---
+
+## 🚀 Fast by design
+
+A guard that slows every step down costs you twice. So every hook event runs **one** Node.js process, the [controller](docs/architecture.md#the-controller-one-process-per-event), which reads the payload once, translates it once and runs every helper that event needs in turn, then answers with one decision. Transcripts are parsed once per run, however many guards read them.
+
+| Every Bash call in Claude Code | Before | Now |
+|---|---|---|
+| Hook processes started | 5 (diet, groundhog, haggle, diet again, colander) | 2 (one per event) |
+| Hook registrations in `hooks.json` | 31 | 11 |
+| Start-up per process | ~140 ms (Node.js strips the types every run) | ~60 ms (compiled JavaScript reused) |
+| The checks themselves | each process ran its own | ~13 ms median, every guard the call matches |
+
+Each run's step times are kept, so `agentarium doctor` and the dashboard's **Hook overhead** panel name any helper that slows every prompt or tool call down, and `AGENTARIUM_CONTROLLER_SKIP` leaves it out. Measured on Linux with Node.js 22; your numbers are on your dashboard.
 
 ---
 
@@ -580,6 +596,22 @@ Spend in your currency, split OPEX / CAPEX by day and project, and a line for ea
 
 ## 🧭 How it fits together
 
+One engine, written once, under every assistant. Each platform's adapter only translates; the controller runs the helpers (mods) subscribed to the event; the shared services decide, price and prove.
+
+```mermaid
+flowchart LR
+    CC["Claude Code<br/>9 hook events + transcript"] --> AC["Claude Code adapter"]
+    CP["Copilot CLI<br/>5 hook events"] --> AP["Copilot adapter"]
+    VS["Copilot in VS Code<br/>7 hook events"] --> AV["VS Code adapter"]
+    AC & AP & AV -->|"one HookInput"| CT{{"controller<br/>one process per event"}}
+    CT --> M["mods subscribed to the event<br/>diet · groundhog · sommelier · colander ..."]
+    M -->|"decisions"| CT
+    M <--> S[("shared services<br/>cost · telemetry · outcome · policy · insights<br/>till.db")]
+    CT -->|"one output, in the platform's own shape"| CC & CP & VS
+```
+
+And what each helper watches for:
+
 ```mermaid
 flowchart LR
     You(["You + your AI assistant"]) -->|every prompt| G["🎛️ controller: 🍷 sommelier · 💳 budget · ✋ hold-up · 🤝 haggle · ⚓ ballast · 🥡 doggybag · 🦜 parrot<br/><i>one decision: which model, worth it, should that paste be a file, carrying old work?</i>"]
@@ -620,13 +652,15 @@ flowchart LR
 
 ## 📦 Dependencies
 
-agentarium is written in **TypeScript**. Node.js runs the `.ts` files directly (Node 22.18+ strips the types itself), so there is no build step and nothing is compiled or bundled.
+agentarium is written in **TypeScript**, compiled by Node.js itself: Node 22.18+ strips the types, and agentarium's launcher (`scripts/launch.mjs`) keeps each file's compiled JavaScript in `~/.agentarium/cache/js` so the next hook run skips the compiler. There is nothing to build before you use it, nothing bundled and nothing to install from npm.
 
 | | Dependency | Version | What it's for |
 |---|---|---|---|
 | Runtime | [**Node.js**](https://nodejs.org) | 22.18 or newer | Runs every hook, skill and tool. Its built-in `node:sqlite` holds your data. The [one-line installer](#github-copilot-cli-or-no-nodejs-the-one-line-installer) fetches a private copy if you don't have it. |
 | Development | [**TypeScript**](https://www.typescriptlang.org) (`typescript`) | ^5.9 | Type-checks the code: `npm run typecheck`. |
 | Development | `@types/node` | ^22.18 | Node.js type definitions for the type-check. |
+
+`npm run build` compiles every file the way the launcher does (and `node scripts/build.ts --out dist` writes the whole tree as plain JavaScript, if you want to vendor or read it), and checks the hook files match the [mod catalogue](scripts/mods.ts).
 
 Nothing is installed from npm to *use* agentarium: the plugin, the hooks and the installers only need Node.js. The dev dependencies in [`package.json`](package.json) are for working on it.
 
@@ -647,20 +681,25 @@ Nothing is installed from npm to *use* agentarium: the plugin, the hooks and the
 | 💡 | [**Saving tokens**](docs/saving-tokens.md) | Practical habits for spending less, with worked examples |
 | 🛠️ | [**Helper reference**](docs/reference.md) | Every helper in full detail, plus querying your data |
 | ⚙️ | [**Configuration**](docs/configuration.md) | Every setting, currency and prices |
-| 🏗️ | [**Architecture**](docs/architecture.md) | How it's built, and how to contribute |
+| 🏗️ | [**Architecture**](docs/architecture.md) | The shared engine, the adapters, the controller and the mods |
+| 🤝 | [**Contributing**](CONTRIBUTING.md) | TypeScript first: writing a hook or a mod, adding a platform, building and testing |
+| 🧱 | [**The TypeScript-first migration**](docs/migration.md) | What changed in the engine, what moved, what stayed in Bash and why |
 
 ---
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. The tests need nothing installed; the type-check needs TypeScript:
+Issues and pull requests are welcome. Everything but the type-check runs on Node.js alone:
 
 ```bash
 npm test                          # node:test, Node.js 22.18+
-npm install && npm run typecheck  # tsc --noEmit
+npm run lint                      # the house rules, settings and the mod catalogue
+npm run build                     # every file compiles; the hook files match the catalogue
+npm install && npm run typecheck  # tsc, strict
+claude plugin test .              # the band and the pane (mods)
 ```
 
-Start with [Architecture](docs/architecture.md). Each pull request gets its version bumped by a workflow before it merges, and merging to `main` publishes that version as a release once the tests pass ([Releasing](docs/architecture.md#releasing)).
+Start with the [contributing guide](CONTRIBUTING.md): the language policy, a minimal hook and a minimal mod, and how to add a platform. Then [Architecture](docs/architecture.md). Each pull request gets its version bumped by a workflow before it merges, and merging to `main` publishes that version as a release once the tests pass ([Releasing](docs/architecture.md#releasing)).
 
 Using an AI assistant on this repo? The house rules (UK English, no Oxford commas or em-dashes, plain writing, keep this README current) are in [`.github/copilot-instructions.md`](.github/copilot-instructions.md). Copilot reads that file directly and [`CLAUDE.md`](CLAUDE.md) imports it for Claude Code, so there is one copy to maintain.
 

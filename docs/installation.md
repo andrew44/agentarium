@@ -319,7 +319,7 @@ Reload the window afterwards. If `code` isn't on your PATH, the command leaves `
 
 | You want... | You need |
 |---|---|
-| The plugin, status line or dashboard | **Node.js 22.18+**. It runs the TypeScript directly, with built-in modules only: no packages, no build step, ever. The installers get it for you if it's missing. |
+| The plugin, status line or dashboard | **Node.js 22.18+**. It compiles agentarium's TypeScript itself (the launcher keeps each file's compiled JavaScript in `~/.agentarium/cache/js`), with built-in modules only: no packages, nothing to build. The installers get it for you if it's missing. |
 | To work on agentarium itself | **TypeScript** and `@types/node` (dev dependencies: `npm install`, then `npm run typecheck`). Not needed to use it. |
 | Skills via `npx skills` | Node.js |
 | Any of it | [Claude Code](https://code.claude.com/docs/en/setup) and/or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli) |
@@ -406,6 +406,9 @@ To host your own copy for a team, push the folder to your own Git repo and use `
 | No pane or band row in the GitHub Copilot app | Neither can show there: a Claude Code mod draws them, and Copilot runs no mods. `agentarium copilot --window` opens a small window to keep beside the app. |
 | Copilot's numbers don't show in VS Code's status bar | Run `agentarium vscode --status-bar` again and reload the window. Hover the item: if it says it couldn't read the numbers, check `agentarium statusline --status`. Right-click the status bar to check **agentarium: Copilot premium requests** isn't hidden. |
 | Odd characters in the status line | Use `--ascii`, or set `NO_COLOR=1` for no colours. |
+| A setting seems to do nothing | Run `agentarium mods check`: it names a value the setting doesn't take and a name nothing reads (a typo), and what is used instead. |
+| Every prompt or tool call feels slow | `agentarium doctor` shows each event's median time and the helper that costs most; `AGENTARIUM_CONTROLLER_SKIP=<helper>` leaves one out. Set `AGENTARIUM_DEBUG=1` to see what each hook did, on stderr (`claude --debug`). |
+| A hook error after editing agentarium's code | The launcher recompiles a changed file on its next run. If you suspect the cache, `AGENTARIUM_COMPILE_CACHE=off` runs without it, and deleting `~/.agentarium/cache/js` is always safe. |
 
 ---
 

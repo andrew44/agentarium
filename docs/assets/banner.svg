@@ -1,22 +1,80 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="agentarium, the AI agent utility ecosystem: make every AI token earn its keep">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="agentarium: make every AI token earn its keep, in Claude Code and GitHub Copilot">
 <defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#11111b"/><stop offset="1" stop-color="#1e1e2e"/></linearGradient>
-<linearGradient id="acc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#89b4fa"/><stop offset="0.5" stop-color="#cba6f7"/><stop offset="1" stop-color="#fab387"/></linearGradient>
-<radialGradient id="glow1" cx="0.85" cy="0.2" r="0.5"><stop offset="0" stop-color="#cba6f7" stop-opacity="0.28"/><stop offset="1" stop-color="#cba6f7" stop-opacity="0"/></radialGradient>
-<radialGradient id="glow2" cx="0.1" cy="1" r="0.5"><stop offset="0" stop-color="#89b4fa" stop-opacity="0.22"/><stop offset="1" stop-color="#89b4fa" stop-opacity="0"/></radialGradient>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#15121a"/><stop offset="1" stop-color="#211c24"/></linearGradient>
+<radialGradient id="warm" cx="0.12" cy="0.3" r="0.55"><stop offset="0" stop-color="#d97757" stop-opacity="0.30"/><stop offset="1" stop-color="#d97757" stop-opacity="0"/></radialGradient>
+<radialGradient id="cool" cx="0.92" cy="0.95" r="0.55"><stop offset="0" stop-color="#8b7cf6" stop-opacity="0.22"/><stop offset="1" stop-color="#8b7cf6" stop-opacity="0"/></radialGradient>
+<linearGradient id="acc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d97757"/><stop offset="0.55" stop-color="#b88cf0"/><stop offset="1" stop-color="#7aa2f7"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3c4ad" stop-opacity="0.30"/><stop offset="1" stop-color="#d97757" stop-opacity="0.08"/></linearGradient>
+<linearGradient id="ctx" x1="0" x2="1"><stop offset="0.5" stop-color="#2fb673"/><stop offset="0.75" stop-color="#e8a317"/><stop offset="0.95" stop-color="#e5484d"/></linearGradient>
+<filter id="shadow" x="-10%" y="-20%" width="120%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity="0.45"/></filter>
 </defs>
 <rect width="1280" height="400" rx="24" fill="url(#bg)"/>
-<rect width="1280" height="400" rx="24" fill="url(#glow1)"/>
-<rect width="1280" height="400" rx="24" fill="url(#glow2)"/>
-<g opacity="0.9">
-<rect x="880" y="96" width="320" height="34" rx="8" fill="#89b4fa"/><text x="896" y="119" fill="#11111b" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="15" font-weight="700">OPEX  36%</text>
-<rect x="880" y="142" width="300" height="34" rx="8" fill="#fab387" opacity="0.95"/><text x="896" y="165" fill="#11111b" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="15" font-weight="700">CAPEX 49%</text>
-<rect x="880" y="188" width="200" height="34" rx="8" fill="#cba6f7"/><text x="896" y="211" fill="#11111b" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="15" font-weight="700">MIXED 12%</text>
-<text x="880" y="256" fill="#a6adc8" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="14">✦ Sonnet 5.5 · 76% ctx · £1.04 · ◑ 02:00 cache</text>
+<rect width="1280" height="400" rx="24" fill="url(#warm)"/>
+<rect width="1280" height="400" rx="24" fill="url(#cool)"/>
+
+<!-- the mark: a glass dome over a sprout -->
+<g transform="translate(70 92) scale(7.2)">
+  <path d="M2.5 13.5V8a5.5 5.5 0 0 1 11 0v5.5" fill="url(#glass)" stroke="#d97757" stroke-width="0.95" stroke-linecap="round"/>
+  <path d="M4.3 6.4a3.9 3.9 0 0 1 2.4-2.1" fill="none" stroke="#fff" stroke-opacity="0.5" stroke-width="0.45" stroke-linecap="round"/>
+  <path d="M1.2 13.5h13.6" stroke="#d97757" stroke-width="1.1" stroke-linecap="round"/>
+  <path d="M8 13.1V9.1" stroke="#3fca85" stroke-width="0.85" stroke-linecap="round"/>
+  <path d="M8 10.3c-.2-1.8-1.5-2.8-3.2-2.8.1 1.7 1.3 2.8 3.2 2.8Z" fill="#3fca85"/>
+  <path d="M8 9.4c.2-1.6 1.4-2.6 3-2.6-.1 1.6-1.2 2.6-3 2.6Z" fill="#5ee0a0"/>
 </g>
-<text x="80" y="150" fill="#cdd6f4" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="84" font-weight="800" letter-spacing="-2">agentarium</text>
-<rect x="84" y="180" width="180" height="6" rx="3" fill="url(#acc)"/>
-<text x="80" y="228" fill="#cdd6f4" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="28" font-weight="600">The AI agent utility ecosystem.</text>
-<text x="80" y="266" fill="#a6adc8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="28">Make every AI token earn its keep.</text>
-<rect x="80" y="300" width="137" height="36" rx="18" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.18"/><text x="149" y="324" text-anchor="middle" fill="#cdd6f4" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600">Claude Code</text><rect x="229.4" y="300" width="203" height="36" rx="18" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.18"/><text x="331" y="324" text-anchor="middle" fill="#cdd6f4" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600">GitHub Copilot CLI</text><rect x="444.6" y="300" width="194" height="36" rx="18" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.18"/><text x="542" y="324" text-anchor="middle" fill="#cdd6f4" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600">Zero dependencies</text><rect x="650.4000000000001" y="300" width="128" height="36" rx="18" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.18"/><text x="714" y="324" text-anchor="middle" fill="#cdd6f4" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600">100% local</text>
+
+<text x="196" y="170" fill="#f2ede9" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="78" font-weight="800" letter-spacing="-2">agentarium</text>
+<rect x="200" y="190" width="200" height="6" rx="3" fill="url(#acc)"/>
+<text x="198" y="244" fill="#f2ede9" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="27" font-weight="600">Make every AI token earn its keep.</text>
+<text x="198" y="282" fill="#a8a1a6" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="18">The right model for every prompt, guards that stop waste</text>
+<text x="198" y="307" fill="#a8a1a6" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="18">before it costs, and proof the saving held up.</text>
+<g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600">
+  <rect x="198" y="330" width="118" height="28" rx="14" fill="#d97757" fill-opacity="0.16" stroke="#d97757" stroke-opacity="0.6"/><text x="257" y="349" text-anchor="middle" fill="#f0b49b">Claude Code</text>
+  <rect x="326" y="330" width="136" height="28" rx="14" fill="#7aa2f7" fill-opacity="0.14" stroke="#7aa2f7" stroke-opacity="0.55"/><text x="394" y="349" text-anchor="middle" fill="#a9c1fa">GitHub Copilot</text>
+  <rect x="472" y="330" width="96" height="28" rx="14" fill="#3fca85" fill-opacity="0.13" stroke="#3fca85" stroke-opacity="0.55"/><text x="520" y="349" text-anchor="middle" fill="#8de3b6">local only</text>
+</g>
+
+<!-- the band, as the apps draw it above the prompt box -->
+<g filter="url(#shadow)">
+  <rect x="742" y="96" width="482" height="208" rx="16" fill="#1d1a1f" stroke="#3a3439"/>
+</g>
+<g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+  <g transform="translate(766 120) scale(1.05)">
+    <path d="M2.5 13.5V8a5.5 5.5 0 0 1 11 0v5.5" fill="#d97757" fill-opacity="0.15" stroke="#d97757" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M1.5 13.5h13" stroke="#d97757" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M8 13V9.2" stroke="#2fb673" stroke-width="1.3" stroke-linecap="round"/>
+    <path d="M8 10.2c-.2-1.7-1.4-2.6-3-2.6.1 1.6 1.2 2.6 3 2.6Z" fill="#2fb673"/><path d="M8 9.4c.2-1.5 1.3-2.4 2.8-2.4-.1 1.5-1.1 2.4-2.8 2.4Z" fill="#2fb673"/>
+  </g>
+  <text x="790" y="136" fill="#f2ede9" font-size="15" font-weight="600">Opus 5.5</text>
+  <text x="768" y="155" fill="#8d878c" font-size="11">model</text>
+
+  <rect x="872" y="125" width="86" height="8" rx="4" fill="#8a8f98" fill-opacity="0.25"/>
+  <rect x="872" y="125" width="70" height="8" rx="4" fill="url(#ctx)"/>
+  <rect x="936" y="126" width="1" height="6" fill="#fff" fill-opacity="0.55"/><rect x="949" y="126" width="1" height="6" fill="#fff" fill-opacity="0.55"/>
+  <text x="966" y="136" fill="#e8a317" font-size="15" font-weight="600">81%</text>
+  <text x="872" y="155" fill="#e8a317" font-size="11">context · filling up</text>
+
+  <text x="1026" y="136" fill="#f2ede9" font-size="15" font-weight="600">£1.83</text>
+  <text x="1026" y="155" fill="#8d878c" font-size="11">spent</text>
+
+  <circle cx="1100" cy="131" r="6" fill="none" stroke="#8a8f98" stroke-opacity="0.3" stroke-width="2.6"/>
+  <circle cx="1100" cy="131" r="6" fill="none" stroke="#e8a317" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="12 38" transform="rotate(-90 1100 131)"/>
+  <text x="1112" y="136" fill="#e8a317" font-size="15" font-weight="600">01:35</text>
+  <text x="1094" y="155" fill="#8d878c" font-size="11">cache cooling</text>
+
+  <line x1="766" y1="174" x2="1200" y2="174" stroke="#3a3439"/>
+
+  <text x="768" y="202" fill="#f2ede9" font-size="15" font-weight="600">£0.44</text>
+  <text x="768" y="220" fill="#8d878c" font-size="11">next 10 steps</text>
+  <text x="852" y="202" fill="#f2ede9" font-size="15" font-weight="600">£0.91 left</text>
+  <text x="852" y="220" fill="#8d878c" font-size="11">budget today · ~24 steps</text>
+  <text x="1004" y="202" fill="#5cc98a" font-size="15" font-weight="600">£0.65</text>
+  <text x="1004" y="220" fill="#8d878c" font-size="11">saved by sommelier</text>
+
+  <rect x="766" y="238" width="434" height="46" rx="10" fill="#d97757" fill-opacity="0.08" stroke="#d97757" stroke-opacity="0.85"/>
+  <text x="782" y="258" fill="#f2ede9" font-size="15" font-weight="600"><tspan fill="#d97757">→ </tspan>/compact <tspan fill="#8d878c" font-weight="400">saves ~£0.31</tspan></text>
+  <text x="782" y="275" fill="#8d878c" font-size="11">the context is 81% full: re-read at every step</text>
+
+  <circle cx="1128" cy="208" r="5" fill="#e8a317" fill-opacity="0.25"/><circle cx="1128" cy="208" r="3" fill="#e8a317"/>
+  <text x="1138" y="212" fill="#e8a317" font-size="12" font-weight="600">worth a look</text>
+</g>
 </svg>

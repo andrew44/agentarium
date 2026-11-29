@@ -2,7 +2,7 @@
 
 # Architecture (for contributors)
 
-The OPEX/CAPEX logic is written **once**, in a shared engine. Claude Code and Copilot each have a small **adapter** that turns that assistant's hook messages into a common format and says what the assistant can and can't report. The engine never assumes a feature exists: it asks the adapter first, then does the best it can with what's there.
+Everything agentarium decides is written **once**, in a shared engine. Claude Code, Copilot CLI and Copilot in VS Code each have a small **adapter** that turns that assistant's hook messages into one common format, says what the assistant can and can't do, and writes decisions back in the assistant's own output format. A **controller** runs every helper (a **mod**) subscribed to an event in one process. The engine never assumes a feature exists: it asks the adapter first, then does the best it can with what's there. How to add a hook, a mod or a platform is in the [contributing guide](../CONTRIBUTING.md).
 
 ```mermaid
 flowchart LR
@@ -22,6 +22,45 @@ flowchart LR
 - **Value helpers read behaviour, not totals**: `engine/trace.ts` turns a transcript into steps (each tool call with its input and result) and turns (each request with its usage and cost). bang-for-buck, sherlock, groundhog, haggle and taste-test all work on that, so a new transcript format means one new parser, not seven.
 - **Guards share the engine too**: diet's rules (`engine/diet.ts`) and budget's limits (`engine/budget.ts`) are written once; each adapter says how to deny a tool call, block a prompt or show a notice on its platform (or that it can't).
 - **So does a result rewrite**: colander's rules (`engine/colander.ts`) decide what to keep of a command's output; each adapter reads the output (`toolOutput`) and says how to hand back a replacement (`replaceOutput`: `updatedToolOutput` on Claude Code, `modifiedResult` on Copilot CLI, `null` on VS Code, which can't). Only the adapter knows how much of a result its platform passes on (`shellResultLimit`), so savings are never counted past it.
+
+## The controller: one process per event
+
+Every entry in every hook file runs one command: `controller.ts <event> <platform>`, through `scripts/run.sh` and the launcher. The controller (`agentarium/core/dispatch.ts`):
+
+1. reads the payload once and translates it once, through the platform's adapter, into a `HookInput`: the session, the tool call normalised (`kind`, `path`, `command`), the prompt, the transcript and the raw payload;
+2. asks the catalogue (`scripts/mods.ts`) which mods subscribe to that event on that platform, in order, skipping one that is switched off (its code isn't even loaded), needs a capability the platform lacks, or doesn't match the call (`kinds: ['shell']`, `match: 'Agent|Task'`);
+3. runs each handler in turn, in this one process, each with a `HookContext` (the adapter, the database, a logger, its own validated settings, the event tables, and other mods' `api` through `ctx.use`);
+4. renders every decision as one output in the platform's shape (`agentarium/core/hook.ts`): the strongest control decision wins (interrupt, block, deny, ask), notices are joined into one message and notes for the model into one block, and only the first rewrite of a tool result counts. On a prompt the first pause decides alone and later mods don't run;
+5. records each step's time in `controller_events`, by platform and event, for `agentarium doctor` and the dashboard.
+
+A handler that throws is logged and skipped; the rest still run and the hook still exits 0. Several guards reading the same transcript tail parse it once (`trace.parse` keeps it for the run).
+
+| Event | Claude Code | Copilot CLI | VS Code |
+|---|---|---|---|
+| `session_start` | `SessionStart` | `sessionStart` | `SessionStart` |
+| `prompt` | `UserPromptSubmit` | `userPromptSubmitted` | `UserPromptSubmit` |
+| `tool_call` | `PreToolUse` | `preToolUse` | `PreToolUse` |
+| `tool_result` | `PostToolUse` | `postToolUse` | `PostToolUse` |
+| `subagent_end` | `SubagentStop` | none | `SubagentStop` |
+| `compact` | `PreCompact` | none | `PreCompact` |
+| `notification` | `Notification` | none | none |
+| `turn_end` | `Stop` | none | `Stop` |
+| `session_end` | `SessionEnd` | `sessionEnd` | none |
+
+An event a platform doesn't have is never simulated: the mods that want it simply don't run there. `node scripts/controller.ts explain <platform>` prints what runs on each event, in order.
+
+## Mods
+
+Each helper that answers a hook is a mod, declared once in `scripts/mods.ts` (`agentarium/core/types.ts` `ModDefinition`): its id (the script, table and setting stem), name, summary, version, the settings it reads (with their values or bounds and defaults), the mods it depends on, the tables it writes, and its subscriptions: event, handler, platforms, filters and order. Its code is `scripts/<id>.ts`, which exports its handlers as `hooks` and, optionally, an `api` for other mods and `init` and `cleanup` for a hook run.
+
+- **The hook files are generated** from the catalogue (`node scripts/build.ts hooks`): one controller entry per event per platform, with a Claude Code matcher only where every mod on the event has one. CI and the tests fail when a file is out of date. `statusline.ts` is the one helper that runs in a process of its own (`process: '--message'`): it must stay a single self-contained file.
+- **Mods don't import each other's hook code.** A mod that needs another's functions lists it in `dependsOn` and calls `ctx.use(id)`; haggle reaches sommelier's scorer that way, so a tool call doesn't load sommelier.
+- **Settings are declared and checked.** `agentarium doctor` and `agentarium mods check` name a value a setting doesn't take and a name nothing reads, with the one it probably meant.
+- **`agentarium mods`** lists every mod with its events and platforms.
+
+## The launcher
+
+`scripts/run.sh` finds a Node.js 22.18+ and starts `scripts/launch.mjs`, which compiles each TypeScript file once with Node's own compiler (`module.stripTypeScriptTypes`, the same transform `node file.ts` applies) and keeps the JavaScript in `~/.agentarium/cache/js`, keyed by the file's path, size, modification time and the Node.js version. Later runs load the cached JavaScript and never start the type stripper, which alone costs 60 to 80 ms a process. A changed file is a new key, so nothing goes stale; copies nobody has rewritten for a fortnight are pruned. If anything about the cache fails, the script runs exactly as `node script.ts` would. `AGENTARIUM_COMPILE_CACHE=off` turns it off. The launcher is plain JavaScript because it is what loads the TypeScript.
 
 ## The intelligence engine
 
@@ -54,7 +93,7 @@ flowchart LR
 
 **Outcomes are measured, not inferred.** A Claude Code transcript and Copilot's hook events are each turned into one neutral list of activity (edits, checks with pass/fail, commits, PRs, reverts, deletions, refusals), and `OutcomeEngine.status()` judges both with the same rules. Work with no signal either way is `unverified`, not a success and not waste.
 
-Everything is TypeScript. Node.js 22.18+ runs the `.ts` files directly (it strips the types itself), so there is no build step and nothing is compiled; SQLite comes from Node's built-in `node:sqlite`. There are no runtime packages at all: TypeScript and `@types/node` are dev dependencies, used only to type-check (`npm run typecheck`).
+Everything is TypeScript, compiled by Node.js itself (22.18+ strips the types) and cached by the launcher; SQLite comes from Node's built-in `node:sqlite`. There are no runtime packages at all: TypeScript and `@types/node` are dev dependencies, used only to type-check (`npm run typecheck`). `npm run build` compiles every file the way the launcher does and checks the hook files; `node scripts/build.ts --out dist` writes the tree as plain JavaScript.
 
 The older tools (status line, sommelier, doggybag, coach) are still standalone scripts; the status line must stay a single file because `--install` copies it to `~/.agentarium/statusline.mts` (and the plugin's `statusline.ts --sync` SessionStart hook refreshes that copy after each plugin update). agentarium's [mod](https://code.claude.com/docs/en/plugins/mods/interface) draws the status line's numbers (`statusline.ts --json`) as its row in the band, the strip above the prompt box, in the desktop app and VS Code, where there is no status line (`hooks/band.tsx`). Its pane (`hooks/pane.tsx`) draws the same numbers beside the transcript, in tabs, with the advice in full. Copilot runs no mods, so its numbers are drawn elsewhere from `statusline.ts --copilot --json`: a VS Code extension (`vscode/extension.js`) puts it in the status bar, and the dashboard server's `/copilot` page (`dashboard/copilot.html`) is a small window for the Copilot app. The extension is plain JavaScript because VS Code loads it with its own Electron build of Node.js, which can't be counted on to strip types; it only draws. A plugin has one hooks module, so `band.tsx` is it and calls the pane's `registerPane` and `startPane`; `hooks/lens.ts` holds the helpers both draw with (the cache timer, the budget's words, the pictures). Their tests (`tests/band.test.tsx`, `tests/pane.test.tsx`) run with `claude plugin test .`.
 
@@ -62,27 +101,34 @@ The older tools (status line, sommelier, doggybag, coach) are still standalone s
 
 ```bash
 node scripts/till.ts capabilities          # what each assistant supports
+node scripts/controller.ts explain copilot # what runs on each event, in order
+node scripts/mods.ts check                 # the catalogue and the settings in effect
 npm test                                   # run the tests (node:test; no installs needed)
+npm run lint                               # the house rules, settings and the catalogue
+npm run build                              # every file compiles; the hook files match the catalogue
+node scripts/build.ts hooks                # regenerate the hook files after changing scripts/mods.ts
+node scripts/build.ts assets               # redraw docs/assets/statusline.svg from the status line
 npm install && npm run typecheck           # type-check with TypeScript (the only dev dependencies)
 node scripts/update_prices.ts              # refresh data/model-prices.json
 ```
 
-Tests run on every push and pull request against Node.js 22.18 (the oldest supported) and 24 on Linux and macOS, and every push is type-checked with `tsc` (`.github/workflows/tests.yml`).
+Tests run on every push and pull request against Node.js 22.18 (the oldest supported) and 24 on Linux and macOS, after the lint and the build; a hook is also run from the plain JavaScript tree and must answer as the TypeScript does. Every push is type-checked with `tsc` (`.github/workflows/tests.yml`).
 
 ## What's in the repo
 
 ```text
 agentarium/
 ├── .claude-plugin/
-│   ├── plugin.json                 Claude Code manifest
-│   └── marketplace.json            lets the repo be added as a marketplace
-├── hooks/hooks.json                Claude Code hooks, and the mod's hooks module (band.tsx)
+│   ├── plugin.json                 Claude Code manifest (author, licence, keywords, network hosts)
+│   ├── marketplace.json            lets the repo be added as a marketplace
+│   └── icon.png                    the plugin's icon
+├── hooks/hooks.json                Claude Code hooks (generated from scripts/mods.ts), and the mod's hooks module (band.tsx)
 ├── hooks/band.tsx                  the mod: agentarium's row in the band above the prompt box (desktop app, VS Code)
 ├── hooks/pane.tsx                  the pane: the numbers and advice beside the transcript, in tabs (part of the mod)
 ├── hooks/lens.ts                   what the band and the pane share: the cache timer, budget words, pictures
 ├── plugin.json                     Copilot CLI manifest
-├── copilot-hooks.json              Copilot CLI hooks
-├── vscode-hooks.json               VS Code agent hooks (`agentarium vscode` writes them into a workspace)
+├── copilot-hooks.json              Copilot CLI hooks (generated)
+├── vscode-hooks.json               VS Code agent hooks (generated; `agentarium vscode` writes them into a workspace)
 ├── vscode/                         Copilot's numbers in VS Code's status bar: a small extension (plain JavaScript,
 │                                   as VS Code loads it) that draws `statusline.ts --copilot --json`;
 │                                   `agentarium vscode --status-bar` packs it as a .vsix and installs it
@@ -102,6 +148,10 @@ agentarium/
 │   │                               prefix-edit, subagent, branch-cost and install-cost skills
 │   └── rate-my-prompt/ judge/      prompt score out of 10 (judge is its alias)
 ├── agentarium/
+│   ├── core/                       the hook and mod runtime, platform-free: types.ts (HookEvent, HookInput,
+│   │                               HookContext, Decision, ModDefinition), hook.ts (payload in, output out),
+│   │                               dispatch.ts (one process per event), mod.ts (validation, order, steps),
+│   │                               settings.ts (declared settings, checked), log.ts (never stdout)
 │   ├── engine/                     shared logic: classifier.ts, llm.ts, store.ts, session.ts, evidence.ts,
 │   │                               pricing.ts, currency.ts, diet.ts, colander.ts (what to keep of a
 │   │                               command's output), budget.ts, events.ts, backup.ts (a copy of the
@@ -112,6 +162,7 @@ agentarium/
 │   │                               promptscore.ts (a prompt scored out of 10),
 │   │                               coldcache.ts (cache rebuilds and causes), parrot.ts (repeated phrases),
 │   │                               lessons.ts (the why and the how added to each notice),
+│   │                               transcripts.ts (finding a Claude Code transcript),
 │   │                               premium.ts (Copilot premium requests per prompt, by model),
 │   │                               prefix.ts (the files at the start of every request, and a rebuild's price),
 │   │                               holdup.ts (what a big prompt is: a log, data, a blob, a diff, code, a document or other text; and a prompt too broad to start on)
@@ -125,8 +176,13 @@ agentarium/
 ├── scripts/
 │   ├── cli.ts                      the `agentarium` command: setup, update, uninstall, dashboard, report, vscode
 │   ├── import.ts                   brings a tokenomics install's history and settings over (`agentarium import`)
-│   ├── run.sh                      launcher every hook and skill uses: finds Node.js 22.18+ on any OS
-│   ├── till.ts                     the OPEX/CAPEX hook runner (calls the engine)
+│   ├── run.sh                      finds Node.js 22.18+ on any OS, then starts launch.mjs (every hook and skill)
+│   ├── launch.mjs                  runs a script with each file's compiled JavaScript cached (the one JS file here)
+│   ├── controller.ts               the hook command for every event: runs the mods subscribed to it, one output
+│   ├── mods.ts                     the mod catalogue: every hooked helper, its settings and subscriptions
+│   ├── build.ts                    compile check, the hook files from the catalogue, the status line picture
+│   ├── lint.ts                     the house rules, settings, skill frontmatter and the catalogue, checked
+│   ├── till.ts                     the OPEX/CAPEX recorder (calls the engine)
 │   ├── sommelier.ts                model router: complexity tiers; hook (subagent) or local proxy
 │   ├── doggybag.ts                 packs a resume note into <project>/.doggybag before the cache expires or compaction
 │   ├── diet.ts                     stops tool calls that would flood the context; learns output sizes post-tool
@@ -176,6 +232,7 @@ agentarium/
 ├── tests/                          node:test suite (*.test.ts) and the installer check
 ├── package.json / tsconfig.json    dev dependencies (TypeScript, @types/node) and type-check settings
 ├── docs/                           guides (you are here)
+├── CONTRIBUTING.md                 the language policy, writing a hook or a mod, adding a platform
 ├── CLAUDE.md                       Claude Code instructions (imports the shared rules below)
 ├── .github/copilot-instructions.md the shared rules for AI assistants: writing style, docs, code, architecture
 └── .github/workflows/              tests, installer checks (macOS/Windows/Linux), weekly price refresh, version bumps, releases
@@ -183,12 +240,13 @@ agentarium/
 
 ## Adding a helper
 
-1. Put shared logic in `agentarium/engine/` or, for anything about cost, events, outcomes, policy or insights, in the matching service in `agentarium/services/`, so both assistants use it. Never write a platform-specific copy.
-2. Add a thin script in `scripts/` that reads the hook payload through the adapter, decides with the services, and prints `PolicyEngine.enforce(adapter, action, message)`.
-3. Register the hook in `hooks/hooks.json` (Claude Code) and, if Copilot can support it, `copilot-hooks.json` and `vscode-hooks.json`. Always call it through the launcher (`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" <name>.ts ...`), never `node` directly: the launcher finds the right Node.js on every OS, including Windows.
-4. Add a settings switch (`AGENTARIUM_<NAME>=off`) so people can opt out.
-5. Log what it did to a `<name>_events` table so the spend report can show it.
-6. Add tests, and document it in [the reference](reference.md) and [Skills, tools and hooks](skills-tools-and-hooks.md).
+The [contributing guide](../CONTRIBUTING.md) walks through a complete mod. In short:
+
+1. Put shared logic in `agentarium/engine/` or, for anything about cost, events, outcomes, policy or insights, in the matching service in `agentarium/services/`, so every assistant uses it. Never write a platform-specific copy.
+2. Write `scripts/<id>.ts`: handlers that take a `HookInput` and return decisions, exported as `hooks`, and a `main` that runs them through `hook()` from `scripts/mods.ts`.
+3. Declare the mod in `scripts/mods.ts`: its settings (with an `AGENTARIUM_<ID>` switch that has `off`), tables and subscriptions, then `node scripts/build.ts hooks`. Never edit a hook file by hand.
+4. Log what it did to a `<id>_events` table (`ctx.record`) so the spend report and the dashboard can show it.
+5. Add tests, and document it in [the reference](reference.md), [Skills, tools and hooks](skills-tools-and-hooks.md) and [Configuration](configuration.md).
 
 
 ## Releasing

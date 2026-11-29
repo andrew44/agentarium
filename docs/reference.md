@@ -338,14 +338,19 @@ Every prompt in Claude Code goes through one hook, `controller.ts`, which runs t
 
 On Copilot CLI the controller runs its own steps, in one process for `userPromptSubmitted`: till records the prompt, premium pauses it once the month's premium requests are used up (see [Copilot premium requests](#copilot-premium-requests)), doggybag arms its cold-cache check and blinkers notes what the task asked for. `controller.ts explain copilot` prints them. VS Code runs the same without doggybag, and with [hold-up](#hold-up) after premium, since its prompt hook honours a pause.
 
-The first helper to pause the prompt decides alone, and nothing after it runs. Otherwise every notice is joined into one message and every piece of context into one block. Each helper keeps its own switch; `AGENTARIUM_CONTROLLER_SKIP=parrot,blinkers` leaves some out entirely. A helper that fails is skipped and the others still run. Before, these were eight separate Node.js processes per prompt; now it's one (about a quarter of a second). `sh scripts/run.sh controller.ts explain` prints the order.
+The first helper to pause the prompt decides alone, and nothing after it runs. Otherwise every notice is joined into one message and every piece of context into one block. Each helper keeps its own switch; `AGENTARIUM_CONTROLLER_SKIP=parrot,blinkers` leaves some out entirely. A helper that fails is skipped and the others still run. Before, these were eight separate Node.js processes per prompt; now it's one. `sh scripts/run.sh controller.ts explain` prints the order on every event.
 
-**How long each one takes.** The controller times every step of every prompt, loading included, since each prompt is a fresh process. It keeps the times in `controller_events`. `agentarium doctor` shows the last 200 prompts per assistant, slowest helper first, and flags one whose median is 150 ms or more (`AGENTARIUM_CONTROLLER_SLOW_MS`):
+**Every other event works the same way.** The controller is the hook command for every event on every platform (`controller.ts tool_call claude-code`, `controller.ts session_end copilot` ...): it runs each helper subscribed to the event in [the mod catalogue](../scripts/mods.ts), in one process, and answers with one output. On a tool call every guard runs, so each records what it saw, and the strongest decision wins: interrupt, then deny, then ask, with any notices alongside. A Bash call in Claude Code starts two processes (before and after it), where it used to start five. [Architecture](architecture.md#the-controller-one-process-per-event) has the detail.
+
+**How long each one takes.** The controller times every step of every run, loading included, since each event is a fresh process. It keeps the times in `controller_events`, by assistant and event. `agentarium doctor` shows the last 200 runs of each, slowest helper first, and flags one whose median is 150 ms or more (`AGENTARIUM_CONTROLLER_SLOW_MS`):
 
 ```text
-  prompt time  claude-code: ~260 ms a prompt (p90 410 ms, last 200 prompts)
-    parrot       160 ms  p90   240 ms   62%  ! slows every prompt: AGENTARIUM_CONTROLLER_SKIP=parrot leaves it out
-    till          45 ms  p90    80 ms   17%
+  prompt time         claude-code: ~260 ms a prompt (p90 410 ms, last 200)
+    parrot         160 ms  p90   240 ms   62%  ! slows every prompt: AGENTARIUM_CONTROLLER_SKIP=parrot leaves it out
+    till            45 ms  p90    80 ms   17%
+  tool call time      claude-code: ~13 ms a tool call (p90 18 ms, last 200)
+    groundhog        3 ms  p90     6 ms   24%
+    diet             2 ms  p90     5 ms   19%
 ```
 
 `controller.ts latency --json` gives the figures. `AGENTARIUM_CONTROLLER_TIMING=off` stops recording them.

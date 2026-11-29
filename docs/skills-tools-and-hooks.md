@@ -280,11 +280,13 @@ Skills are instructions the assistant follows when you ask. They only run when y
 
 Hooks run automatically once the plugin is installed. You don't call them; you decide whether to keep them on and how strict they are. Each guard-rail hook has a `block` / `warn` / `off` setting (see [Configuration](configuration.md)).
 
+Every event runs one process, the controller, which runs each helper the event needs in turn and answers with one decision (`agentarium mods` lists them; `node scripts/controller.ts explain copilot` shows the order on a platform). The table below names the helpers by event.
+
 Where each hook fires:
 
 | Moment | Claude Code event | Copilot CLI event | Hooks |
 |--------|-------------------|-------------------|-------|
-| Session starts (or `/clear`, or after compaction) | `SessionStart` | (none) | doggybag, waistline\* |
+| Session starts (or `/clear`, or after compaction) | `SessionStart` | (none) | doggybag, waistline\*, sommelier (restarts the proxy if it's on), the status line copy |
 | You send a prompt | `UserPromptSubmit` | `userPromptSubmitted` | the controller, which runs till, budget\*, hold-up\*, sommelier\*, haggle\*, ballast\*, doggybag, blinkers and parrot\* in one process (Copilot, in one process too: till, premium\*, doggybag, blinkers) |
 | A tool is about to run | `PreToolUse` (diet: `Read`, `Bash`; blinkers and cache-buster: edits; too-many-cooks: `Agent`; the rest: every tool) | `preToolUse` | diet, groundhog, haggle\*, blinkers, cache-buster\*, too-many-cooks\* |
 | A tool has run | `PostToolUse` (diet: `Read`, `Bash`; colander: `Bash`) | `postToolUse` | diet (sizes), colander; till on Copilot |
@@ -519,6 +521,10 @@ node scripts/coach.ts --transcript path/to/file.jsonl
 ### till.ts capabilities
 
 `node scripts/till.ts capabilities` lists what each assistant can report (transcript, token counts, tool events, billing). **Reach for it** when a column is empty and you want to know whether that's expected for that assistant.
+
+### agentarium mods
+
+`agentarium mods` lists every helper that runs as a hook, with the events it answers on each platform. `agentarium mods check` validates that list and every `AGENTARIUM_*` setting in effect: a value a setting doesn't take (`AGENTARIUM_DIET=blok`) or a name nothing reads (`AGENTARIUM_DEIT`, with the setting it probably meant). **Reach for it** when a setting doesn't seem to do anything. `agentarium doctor` runs the same check, and shows how long each event's hooks take.
 
 ### Value, waste and quality tools
 

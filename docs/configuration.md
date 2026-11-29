@@ -79,9 +79,9 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 | `AGENTARIUM_SOMMELIER_OVERHEAD` | `on` | sommelier only routes down when the saving beats the cost of the hand-off. `off` routes anyway. |
 | `AGENTARIUM_SOMMELIER_EVAL` | `hash` | What sommelier keeps of each miss for `router eval --mine`: `hash` (the prompt's hash and score), `text` (the wording too, opt-in) or `off`. |
 | `AGENTARIUM_SOMMELIER_LEARN` | `on` | Use the threshold offsets (and applied tier swaps) that `agentarium router learn` wrote to `~/.agentarium/sommelier_learned.json`. `off` ignores them. |
-| `AGENTARIUM_CONTROLLER_TIMING` | `on` | The controller times each prompt-time helper and keeps the last 20,000 step times in `controller_events`, for `agentarium doctor`. `off` records nothing. |
-| `AGENTARIUM_CONTROLLER_SLOW_MS` | `150` | `agentarium doctor` flags a prompt-time helper whose median time is at least this many milliseconds. |
-| `AGENTARIUM_CONTROLLER_SKIP` | none | Prompt-time helpers the controller leaves out entirely, e.g. `parrot,blinkers`. Each helper's own switch is usually what you want instead. |
+| `AGENTARIUM_CONTROLLER_TIMING` | `on` | The controller times each helper on every event (prompt, tool call, turn end ...) and keeps the last 20,000 step times in `controller_events`, for `agentarium doctor` and the dashboard's Hook overhead panel. `off` records nothing. |
+| `AGENTARIUM_CONTROLLER_SLOW_MS` | `150` | `agentarium doctor` and the dashboard flag a helper whose median time on an event is at least this many milliseconds. |
+| `AGENTARIUM_CONTROLLER_SKIP` | none | Helpers the controller leaves out entirely, on every event, e.g. `parrot,blinkers`. Each helper's own switch is usually what you want instead. |
 | `AGENTARIUM_PROFILE` | none | `frugal`, `balanced` or `quality` (see [Profiles](#profiles-and-the-config-file)). Wins over the budget phase, `"projects"` and `"profile"` in config.json. |
 | `AGENTARIUM_BUDGET_PROFILE` | none | Opt in to a profile for a tight day, e.g. `frugal`: once today's budget passes `AGENTARIUM_BUDGET_WARN`, it applies for the rest of the day, from the next prompt. |
 | `AGENTARIUM_DIET` | `block` | `block`, `warn` (notice only, never stops a call) or `off` for diet. |

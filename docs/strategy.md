@@ -65,7 +65,7 @@ What sommelier does now:
   bang-for-buck's cost per *successful* result suggests tier swaps. `router eval` scores the routing on
   a labelled set (38 of 42 on the right tier, 2 too low).
 - **Decides with the others.** One controller runs sommelier, budget, haggle and the guard-rails in
-  one process per prompt: one decision, one message.
+  one process per hook event: one decision, one message.
 
 Its roadmap, and the rest of the product's, is in the [roadmap](#roadmap) at the end.
 
@@ -148,6 +148,9 @@ what the assistant can report, never a second implementation.
 | ✅ | **Every Claude Code hook event in use.** `PostToolUse` (diet learns what each program prints), `SubagentStop` (each subagent's real cost), `PreCompact` (doggybag before compaction) and `Notification` (kettle: time left on the cache). Two new guards catch spend before it happens: cache-buster (an instruction-file edit mid-session) and too-many-cooks (a subagent not worth sending). | `cachebuster.ts`, `toomanycooks.ts`, `kettle.ts`, `engine/prefix.ts` |
 | ✅ | **A guard on pasted logs.** hold-up pauses a prompt of 10,000 tokens or more before it joins the conversation, says whether it's a log, data, an encoded blob, a diff, source code, a document or other text, prices carrying it and suggests pointing the agent at the file instead. It also pauses a short prompt that is blatantly too broad ("refactor the whole codebase") with nothing named to start from. Claude Code and VS Code. | `holdup.ts`, `engine/holdup.ts` |
 | ✅ | **Cost before and after the work.** dry-run prices a skill, plugin or MCP server before it's installed; receipt puts what a branch cost into a commit trailer or a pull request. | `dryrun.ts`, `receipt.ts` |
+| ✅ | **One process per hook event.** Every helper is a mod declared in one catalogue, with its settings, dependencies and the events it answers on each platform; the controller runs every mod an event needs in one process and merges their decisions (the strongest wins; on a prompt the first pause decides alone). A Bash call in Claude Code went from five Node.js processes to two, and the hook files are generated from the catalogue. | `agentarium/core/`, `scripts/mods.ts`, `controller.ts`, `build.ts hooks` |
+| ✅ | **Compiled once, reused.** The launcher keeps each TypeScript file's compiled JavaScript (Node's own compiler) until the file changes, so a hook skips the type stripper's start-up: about 60 ms a run instead of 140. | `scripts/launch.mjs`, `AGENTARIUM_COMPILE_CACHE` |
+| ✅ | **Settings checked, hook time shown.** Every `AGENTARIUM_*` setting is declared; `agentarium doctor` and `agentarium mods check` name a bad value or a name nothing reads (with the one it probably meant). The dashboard's Hook overhead panel shows each event's median time and the step that costs most. | `core/settings.ts`, `hookTimes` |
 | ✅ | **Run, then trim.** colander strains the output of a successful test run, build, lint or install before the model reads it (passing tests, progress bars and install chatter out; summaries, warnings and failures in), and saves the full output for the agent to grep. No retry, unlike a deny. The first helper to rewrite a tool's result, on Claude Code (`updatedToolOutput`) and Copilot CLI (`modifiedResult`). | `colander.ts`, `engine/colander.ts`, `replaceOutput` |
 | ✅ | **A prompt judged before it is sent.** rate-my-prompt (alias judge) scores a prompt out of 10 on five cost criteria and suggests a tighter one. | `ratemyprompt.ts`, `engine/promptscore.ts` |
 

@@ -34,6 +34,8 @@ New to AI? These three short guides explain the ideas everything else builds on,
 |---|---|
 | [**Helper reference**](reference.md) | Get the full detail on every helper: how it decides, what it records, every option. |
 | [**Configuration**](configuration.md) | See every setting, plus currency and price options. |
-| [**Architecture**](architecture.md) | Understand how it's built and how to contribute. |
+| [**Architecture**](architecture.md) | Understand how it's built: the shared engine, the adapters, the controller and the mods. |
+| [**Contributing**](../CONTRIBUTING.md) | Write a hook or a mod, add a platform, and see which language goes where. |
+| [**The TypeScript-first migration**](migration.md) | See what the move to one engine and one process per event changed, and what stayed in shell and why. |
 
 **Suggested path:** [Installation](installation.md) → (new to AI? [Generative AI](what-is-generative-ai.md) → [LLMs](what-is-an-llm.md) → [Agentic AI](what-is-agentic-ai.md), Part 1 of each) → [How tokens work](how-tokens-work.md) (Part 1, five minutes) → [Cache is King](cache-is-king.md) → [Saving tokens](saving-tokens.md) → come back to the reference when you want to tune something.

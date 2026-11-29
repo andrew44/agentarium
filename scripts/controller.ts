@@ -145,7 +145,7 @@ export function latencyLines(rows = latency()): string[] {
     const rs = rows.filter((r) => r.source === src && r.event === event)
     const total = rs.find((r) => r.step === 'total')!
     const word = EVENT_WORD[event] ?? event
-    L.push(`  ${`${word} time`.padEnd(12)} ${src}: ~${Math.round(total.median)} ms a ${word} (p90 ${Math.round(total.p90)} ms, last ${total.prompts})`)
+    L.push(`  ${`${word} time`.padEnd(19)} ${src}: ~${Math.round(total.median)} ms a ${word} (p90 ${Math.round(total.p90)} ms, last ${total.prompts})`)
     for (const r of rs.filter((x) => x.step !== 'total').sort((a, b) => b.median - a.median)) {
       L.push(`    ${r.step.padEnd(12)} ${String(Math.round(r.median)).padStart(5)} ms  p90 ${String(Math.round(r.p90)).padStart(5)} ms  ` +
         `${String(Math.round(r.share * 100)).padStart(3)}%` + (r.slow ? `  ! slows every ${word}: AGENTARIUM_CONTROLLER_SKIP=${r.step} leaves it out` : ''))
