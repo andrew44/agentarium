@@ -26,7 +26,7 @@ import { withDb } from '../agentarium/engine/db.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
 import { prefixKind, rebuildCost, type PrefixKind } from '../agentarium/engine/prefix.ts'
 import * as trace from '../agentarium/engine/trace.ts'
-import { findTranscript } from '../agentarium/engine/transcripts.ts'
+import { findTranscript, onDisk } from '../agentarium/engine/transcripts.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
 import { argValue, isMain, type Obj } from '../agentarium/util.ts'
 import { money2, write } from './common.ts'
@@ -60,7 +60,7 @@ export function message(kind: PrefixKind, name: string, ctx: number, usd: number
 const guard: HookHandler = (input, ctx) => {
   const mode = ctx.setting('AGENTARIUM_CACHEBUSTER')
   const call = input.tool
-  if (mode === 'off' || ctx.adapter.name !== 'claude-code' || !call?.path || !input.transcript) return
+  if (mode === 'off' || ctx.adapter.name !== 'claude-code' || !call?.path || !onDisk(input.transcript)) return
   const kind = prefixKind(call.path, input.cwd || process.cwd())
   if (!kind) return
   const cost = rebuildCost(trace.parse(input.transcript, { tail: TAIL_BYTES }))

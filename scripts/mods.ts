@@ -15,7 +15,7 @@
  *   node scripts/mods.ts --json     the same as JSON
  *   node scripts/mods.ts check      validate the catalogue and the settings in effect (exit 1 on a problem)
  *
- * Adding a mod: docs/contributing.md#add-a-mod.
+ * Adding a mod: CONTRIBUTING.md#add-a-mod.
  */
 import { checkSettings, defineMod, runOwn, validate, type HookEvent, type ModDefinition, type ModModule, type Platform } from '../agentarium/core/index.ts'
 import { isMain } from '../agentarium/util.ts'
@@ -24,7 +24,9 @@ const ALL3: readonly Platform[] = ['claude-code', 'copilot', 'vscode']
 const CLAUDE: readonly Platform[] = ['claude-code']
 const COPILOTS: readonly Platform[] = ['copilot', 'vscode']
 const onOff = (env: string, about: string, dflt = 'on') => ({ env, about, default: dflt, values: ['on', 'off'] })
-const num = (env: string, about: string, dflt: number, min = 0) => ({ env, about, default: String(dflt), number: { min } })
+// the bounds must be the ones the code applies, or `agentarium doctor` passes a value the helper then ignores
+const num = (env: string, about: string, dflt: number, min = 0, max?: number) =>
+  ({ env, about, default: String(dflt), number: max === undefined ? { min } : { min, max } })
 
 export const MODS: readonly ModDefinition[] = [
   defineMod({
@@ -65,7 +67,7 @@ export const MODS: readonly ModDefinition[] = [
     id: 'holdup', name: 'hold-up', summary: 'pauses a prompt that pastes in a huge log, document or file, or asks for the whole repo',
     switch: null,                          // off for pastes still leaves AGENTARIUM_HOLDUP_BROAD for broad asks
     settings: [{ env: 'AGENTARIUM_HOLDUP', about: 'block, warn or off', default: 'block', values: ['block', 'warn', 'off'] },
-      num('AGENTARIUM_HOLDUP_MIN_TOKENS', 'speak up from this prompt size', 10_000, 1),
+      num('AGENTARIUM_HOLDUP_MIN_TOKENS', 'speak up from this prompt size', 10_000, 500),
       { env: 'AGENTARIUM_HOLDUP_BROAD', about: 'block, warn or off for a too-broad ask', default: '', values: ['', 'block', 'warn', 'off'] }],
     tables: ['holdup_events'],
     hooks: [{ event: 'prompt', run: 'prompt', platforms: ['claude-code', 'vscode'], order: 30, pauses: true }],
@@ -108,7 +110,7 @@ export const MODS: readonly ModDefinition[] = [
   defineMod({
     id: 'ballast', summary: "flags a new task carrying the last one's context",
     settings: [{ env: 'AGENTARIUM_BALLAST', about: 'warn, block or off', default: 'warn', values: ['warn', 'block', 'off'] },
-      num('AGENTARIUM_BALLAST_MIN_TOKENS', 'only above this context', 60_000)],
+      num('AGENTARIUM_BALLAST_MIN_TOKENS', 'only above this context', 60_000, 1000)],
     tables: ['ballast_events'],
     hooks: [{ event: 'prompt', run: 'prompt', platforms: CLAUDE, order: 60, pauses: true }],
     load: () => import('./ballast.ts'),
@@ -146,7 +148,7 @@ export const MODS: readonly ModDefinition[] = [
   defineMod({
     id: 'parrot', summary: 'spots instructions you repeat across sessions (hashes only)',
     settings: [{ env: 'AGENTARIUM_PARROT', about: 'warn or off', default: 'warn', values: ['warn', 'off'] },
-      num('AGENTARIUM_PARROT_MIN', 'sessions a phrase must recur in', 3, 2)],
+      num('AGENTARIUM_PARROT_MIN', 'sessions a phrase must recur in', 3, 2, 50)],
     tables: ['parrot_events'],
     hooks: [{ event: 'prompt', run: 'prompt', platforms: CLAUDE, order: 90 }],
     load: () => import('./parrot.ts'),
@@ -191,7 +193,7 @@ export const MODS: readonly ModDefinition[] = [
   }),
   defineMod({
     id: 'colander', summary: 'strains passing tests, progress bars and install chatter out of a command result',
-    settings: [onOff('AGENTARIUM_COLANDER', 'on or off'), num('AGENTARIUM_COLANDER_MAX_LINES', 'lines shown at most, failures aside', 60, 5),
+    settings: [onOff('AGENTARIUM_COLANDER', 'on or off'), num('AGENTARIUM_COLANDER_MAX_LINES', 'lines shown at most, failures aside', 60, 10, 2000),
       { env: 'AGENTARIUM_COLANDER_COMMANDS', about: 'more programs to strain', default: '' }],
     tables: ['colander_events'],
     hooks: [{ event: 'tool_result', run: 'strain', platforms: ['claude-code', 'copilot'], kinds: ['shell'], order: 30,

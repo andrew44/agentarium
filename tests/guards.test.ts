@@ -111,6 +111,20 @@ describe('too-many-cooks', () => {
     assert.equal(cooks.judge(many, { prompt: 'Write the migration for the new invoices table with a rollback' }, 3)?.rule, 'fan_out')
   })
 
+  test('judge: the call being judged, already in the transcript, never counts against itself', () => {
+    const lines = (...recs: object[]) => trace.parseText(recs.map((r) => JSON.stringify(r)).join('\n'))
+    const answered = (id: string) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'three races found' }] } })
+    const [, own] = sent('invoices migration', 'Write the migration for the new invoices table, with a rollback and tests covering both directions of the change')
+    // PreToolUse for a session's first subagent: Claude Code has usually written the call itself by now
+    assert.equal(cooks.judge(lines(user('review payments'), turn('m1', 30_000, { tools: [['Agent', own]] })), own), null)
+    // the same brief sent again after the first one answered is still the same job twice
+    assert.equal(cooks.judge(lines(user('review payments'), turn('m1', 30_000, { tools: [['Agent', own]] }), answered('m1-0'),
+      turn('m2', 32_000, { tools: [['Agent', own]] })), own)?.rule, 'overlap')
+    // and the fan-out count leaves it out: the third of three in one turn is not a fourth
+    const jobs = [1, 2, 3].map((i) => sent(`job ${i}`, `distinct work package number ${i} alpha${i} beta${i} gamma${i}`))
+    assert.equal(cooks.judge(lines(user('go'), turn('m1', 30_000, { tools: jobs })), jobs[2][1], 3), null)
+  })
+
   test('hook warns once per rule; SubagentStop records what a subagent cost', (c) => {
     const t = useTemp(c)
     const main = writeTranscript(t.home, 'main', [user('review payments'), turn('m1', 30_000, { tools: [sent('payments audit', brief)] })])

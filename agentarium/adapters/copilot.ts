@@ -176,11 +176,18 @@ export class CopilotAdapter extends PlatformAdapter {
    *  Fusion picked and nothing routed yet, the model is the Fusion id itself. Only model ids are
    *  read. Never throws. */
   override sessionRoute(payload: Obj): { model: string | null, router: string | null } {
-    let ran: string | null = null
-    const settle = (pick: string) => isFusion(pick) ? { model: ran ?? pick, router: pick } : { model: ran ?? pick, router: null }
     const direct = modelIn(payload)
     if (direct && !isFusion(direct)) return { model: direct, router: null }
-    if (direct) return this.routed(payload, direct)
+    if (!direct) return this.stateRoute(payload)
+    // the payload names Fusion: the model is the newest one the session state says ran
+    const { model } = this.stateRoute(payload)
+    return { model: model && !isFusion(model) ? model : direct, router: direct }
+  }
+
+  /** The model and router from Copilot's own files: the session's events.jsonl, else config.json. */
+  private stateRoute(payload: Obj): { model: string | null, router: string | null } {
+    let ran: string | null = null
+    const settle = (pick: string) => isFusion(pick) ? { model: ran ?? pick, router: pick } : { model: ran ?? pick, router: null }
     const sid = String(first(payload, ['sessionId', 'session_id'], '') || '')
     if (/^[\w.-]+$/.test(sid)) {
       try {
@@ -209,12 +216,6 @@ export class CopilotAdapter extends PlatformAdapter {
       // no config
     }
     return { model: ran, router: null }
-  }
-
-  /** The payload names Fusion: the model is the newest one the session state says ran. */
-  private routed(payload: Obj, fusion: string): { model: string | null, router: string | null } {
-    const { model } = this.sessionRoute({ ...payload, ...Object.fromEntries(MODEL_KEYS.map((k) => [k, undefined])) })
-    return { model: model && !isFusion(model) ? model : fusion, router: fusion }
   }
 
   override skillRoots(cwd: string | null): string[] {

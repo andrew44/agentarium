@@ -17,11 +17,14 @@ export function useCurrency(args: string[]): boolean {
   return true
 }
 
-/** A number option (`--devs 10`), or the fallback when missing or not a number. */
+/** A number option (`--devs 10`, `--input 1.5k`, `--tokens 2m`), or the fallback when missing or not a number. */
 export function numArg(args: string[], name: string, fallback: number): number {
   const raw = argValue(args, name)
   if (raw === null) return fallback
-  const v = Number(String(raw).replace(/[,_£€$%]/g, '').replace(/k$/i, '000').replace(/m$/i, '000000'))
+  const s = String(raw).replace(/[,_£€$%]/g, '')
+  // multiplied, not padded with zeros: "1.5k" is 1,500, not 1.5000
+  const unit = /^(.*?)([km])$/i.exec(s)
+  const v = unit ? Number(unit[1]) * (unit[2].toLowerCase() === 'k' ? 1e3 : 1e6) : Number(s)
   return Number.isFinite(v) ? v : fallback
 }
 

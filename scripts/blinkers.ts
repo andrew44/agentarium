@@ -109,7 +109,7 @@ export function onTool(source: string, payload: Obj, dbPath = defaultDbPath()): 
     const s = loadScope(db, sid)
     if (!s || !s.enabled) return null                    // no task seen for this session: nothing to compare with
     const touched = db.all('SELECT path FROM blinkers_touched WHERE session_id=?', sid).map((r) => String(r.path))
-    const maxFiles = PolicyEngine.threshold('AGENTARIUM_BLINKERS_FILES', 0, { min: 1 }) || undefined
+    const maxFiles = PolicyEngine.threshold('AGENTARIUM_BLINKERS_FILES', 0, { min: 0 }) || undefined
     const finding = InsightsEngine.judgeChange(s.scope, { path: rel, created, ...editTexts(input) }, touched, { maxFiles })
     const remember = () => db.run('INSERT OR IGNORE INTO blinkers_touched(session_id, path) VALUES(?,?)', sid, rel)
     if (!finding) {

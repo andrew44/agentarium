@@ -11,9 +11,12 @@ import { join } from 'node:path'
 
 export const DEFAULT_LLM_URL = 'https://api.openai.com/v1/chat/completions'
 
+/** A positive number from the environment, at most `cap`. Unset, empty or not above zero: `fallback`
+ *  (an empty AGENTARIUM_LLM_TIMEOUT once meant a zero-second timeout). */
 function floatEnv(name: string, fallback: number, cap: number): number {
-  const v = Number(process.env[name] ?? String(fallback))
-  return Number.isFinite(v) ? Math.min(v, cap) : fallback
+  const raw = (process.env[name] ?? '').trim()
+  const v = raw ? Number(raw) : NaN
+  return Number.isFinite(v) && v > 0 ? Math.min(v, cap) : fallback
 }
 
 function loadSkillMap(path: string): Record<string, string> {
@@ -67,9 +70,10 @@ export function loadSettings(): Settings {
     storePrompt: e.AGENTARIUM_STORE_PROMPT === '1',
     skillMap: loadSkillMap(e.AGENTARIUM_SKILL_MAP ?? ''),
     llmEnabled: e.AGENTARIUM_LLM === '1',
-    llmUrl: e.AGENTARIUM_LLM_URL ?? DEFAULT_LLM_URL,
+    // set but empty counts as unset: an empty URL would pass for a keyless local endpoint
+    llmUrl: e.AGENTARIUM_LLM_URL?.trim() || DEFAULT_LLM_URL,
     llmKey: e.AGENTARIUM_LLM_KEY || e.OPENAI_API_KEY || '',
-    llmModel: e.AGENTARIUM_LLM_MODEL ?? 'gpt-4o-mini',
+    llmModel: e.AGENTARIUM_LLM_MODEL?.trim() || 'gpt-4o-mini',
     llmTimeout: floatEnv('AGENTARIUM_LLM_TIMEOUT', 12, 15),
   })
 }

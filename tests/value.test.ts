@@ -341,6 +341,7 @@ describe('groundhog', () => {
     assert.equal(hook(t, 'groundhog.ts', ['copilot'], payload), null)
     const out = hook(t, 'groundhog.ts', ['copilot'], payload)
     assert.ok(out, 'third identical call is refused')
+    assert.match(out.permissionDecisionReason, /^groundhog: this is call number 3 in a row to bash with exactly the same input\./)
   })
 
   test('check replays a finished session', () => {

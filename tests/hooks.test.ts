@@ -74,6 +74,28 @@ describe('hook runs', () => {
   })
 })
 
+describe('a new session, before Claude Code has written its transcript', () => {
+  // Claude Code writes the transcript in the background: a session's first hooks can name a file that isn't there yet
+  test('every event runs without an error in the log', (c) => {
+    const t = useTemp(c)
+    const cwd = t.mkdir('repo')
+    const base = { session_id: 'new', cwd, transcript_path: join(t.home, 'not-written-yet.jsonl') }
+    const events: [string, object][] = [
+      ['prompt', { hook_event_name: 'UserPromptSubmit', prompt: 'fix the failing login test in src/auth/login.ts' }],
+      ['tool_call', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' } }],
+      ['tool_call', { hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: join(cwd, 'CLAUDE.md'), old_string: 'a', new_string: 'b' } }],
+      ['turn_end', { hook_event_name: 'Stop' }],
+      ['session_end', { hook_event_name: 'SessionEnd', reason: 'exit' }],
+    ]
+    for (const [event, payload] of events) {
+      const p = runScript('controller.ts', [event, 'claude-code'], { input: JSON.stringify({ ...base, ...payload }), env: t.env() })
+      assert.equal(p.status, 0, p.stderr)
+      assert.equal(p.stderr, '')
+    }
+    assert.ok(!existsSync(t.db + '.err'), existsSync(t.db + '.err') ? readFileSync(t.db + '.err', 'utf8') : '')
+  })
+})
+
 describe('the data folder', () => {
   test('AGENTARIUM_HOME moves the database too, unless AGENTARIUM_DB says otherwise', (c) => {
     const t = useTemp(c)

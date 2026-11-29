@@ -20,7 +20,7 @@
  * Money is in the display currency (AGENTARIUM_CURRENCY or the status line's saved choice).
  *
  * Read-only: the DB is opened read-only and never written to (except --demo, which uses a
- * temp file). Binds to 127.0.0.1 only.
+ * temp file). Binds to 127.0.0.1 only, and answers only requests addressed to 127.0.0.1 or localhost.
  */
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -383,6 +383,10 @@ function seedActivity(db: store.Db, sessions: { sid: string, ts: Date, source: s
   })
 }
 
+// Listening on 127.0.0.1 alone doesn't keep web pages out: one can point its own host name at this
+// machine (DNS rebinding) and read the answers. A request must name this machine itself.
+const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
+
 export function serve(dbPath: string, port: number, onListening?: () => void) {
   const srv = createServer((req, res) => {
     const send = (code: number, body: string | Buffer, ctype: string) => {
@@ -390,6 +394,7 @@ export function serve(dbPath: string, port: number, onListening?: () => void) {
       res.writeHead(code, { 'Content-Type': ctype, 'Content-Length': data.length, 'Cache-Control': 'no-store' })
       res.end(data)
     }
+    if (!LOCAL_HOST.test(req.headers.host ?? '')) return send(403, 'forbidden: open it at http://127.0.0.1', 'text/plain')
     const u = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (req.method !== 'GET') return send(405, 'method not allowed', 'text/plain')
     if (u.pathname === '/' || u.pathname === '/index.html') {

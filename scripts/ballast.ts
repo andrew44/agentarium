@@ -31,7 +31,7 @@ import * as lessons from '../agentarium/engine/lessons.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { CostEngine, PolicyEngine } from '../agentarium/services/index.ts'
 import { argValue, isMain, type Obj } from '../agentarium/util.ts'
-import { findTranscript } from '../agentarium/engine/transcripts.ts'
+import { findTranscript, onDisk } from '../agentarium/engine/transcripts.ts'
 import { useCurrency, write } from './common.ts'
 import { hook } from './mods.ts'
 
@@ -82,7 +82,7 @@ export function decide(prompt: string, t: trace.Trace, history: { rule: string, 
 /** Prompt: a new task carrying the last one's context, or a heavy context, is flagged (or paused once). */
 const prompt: HookHandler = (input, ctx) => {
   const mode = ctx.setting('AGENTARIUM_BALLAST')
-  if (mode === 'off' || !input.transcript) return
+  if (mode === 'off' || !onDisk(input.transcript)) return
   const d = decide(input.prompt, trace.parse(input.transcript, { tail: TAIL_BYTES }), said(ctx.dbPath, input.sessionId))
   if (!d) return
   const action = mode === 'block' ? 'block' : 'warn'

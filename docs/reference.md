@@ -1300,7 +1300,7 @@ agentarium dashboard --foreground --db /path/to/till.db --port 9000
 
 Inside Claude Code, `/agentarium:dashboard` (or *"open the dashboard"*) does the same.
 
-It reads the database read-only, listens on 127.0.0.1 only, and needs nothing beyond Node.js 22.18+. It uses `AGENTARIUM_DB` if set.
+It reads the database read-only, listens on 127.0.0.1 only, and needs nothing beyond Node.js 22.18+. It uses `AGENTARIUM_DB` if set. It answers only requests addressed to `127.0.0.1` or `localhost`, so a web page that points its own host name at your computer (DNS rebinding) can't read your projects and spend; open it at one of those two addresses (an SSH tunnel to `localhost` works).
 
 ---
 

@@ -1,12 +1,12 @@
 /** scripts/launch.mjs: compiled JavaScript cached between hook runs, never in the way when it can't be. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { stripTypeScriptTypes } from 'node:module'
 import { describe, test } from 'node:test'
 
-import { compiled } from '../scripts/launch.mjs'
+import { compiled, forgetCachedNode, tooOld } from '../scripts/launch.mjs'
 import { SCRIPTS, useTemp, type TempEnv } from './helpers.ts'
 
 const LAUNCH = join(SCRIPTS, 'launch.mjs')
@@ -91,6 +91,24 @@ describe('the launcher', () => {
     assert.equal(via.status, 0, via.stderr)
     assert.equal(via.stdout, direct.stdout)
     assert.equal(JSON.parse(via.stdout).hookSpecificOutput.permissionDecision, 'deny')
+  })
+
+  test('a Node.js older than 22.18 runs nothing, quietly, and forgets the cached path that named it', (c) => {
+    assert.deepEqual(['v20.11.0', '22.17.1', '22.18.0', '24.1.0', '26.0.0'].map((v) => tooOld(v)), [true, true, false, false, false])
+    const t = useTemp(c)
+    const home = t.mkdir('ak')
+    writeFileSync(join(home, 'node'), '/somewhere/else/node\n')
+    forgetCachedNode(home)
+    assert.ok(existsSync(join(home, 'node')), 'another Node.js is left alone')
+    // this Node.js, made to say it is 20.11, as a stale ~/.agentarium/node would start it
+    writeFileSync(join(home, 'node'), process.execPath.replaceAll('\\', '/') + '\n')
+    const old = 'data:text/javascript,Object.defineProperty(process,"versions",{value:{...process.versions,node:"20.11.0"}});' +
+      'Object.defineProperty(process,"version",{value:"v20.11.0"})'
+    const p = run(t, [probe(t), 'x'], { AGENTARIUM_HOME: home }, ['--disable-warning=ExperimentalWarning', '--import', old])
+    assert.equal(p.status, 0, 'a hook never fails for it')
+    assert.equal(p.stdout, '', 'the script did not run')
+    assert.match(p.stderr, /^agentarium: Node\.js 22\.18\+ is needed, and this is v20\.11\.0\./)
+    assert.ok(!existsSync(join(home, 'node')), 'the cached path named this one: forgotten, so run.sh looks again')
   })
 
   test('run.sh starts scripts through the launcher', () => {

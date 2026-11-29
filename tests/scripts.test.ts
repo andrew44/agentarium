@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -139,6 +139,16 @@ describe('dashboard', () => {
     const data = await (await fetch(base + '/api/data?days=7')).json() as any
     assert.equal(data.daily.length, 7)
     assert.equal((await fetch(base + '/nope')).status, 404)
+    // a page that points its own host name at this machine (DNS rebinding) gets nothing
+    const status = (host: string) => new Promise<number>((resolve, reject) => {
+      const { port } = srv.address() as AddressInfo
+      request({ host: '127.0.0.1', port, path: '/api/data', headers: { host } }, (r) => {
+        r.resume()
+        resolve(r.statusCode ?? 0)
+      }).on('error', reject).end()
+    })
+    assert.equal(await status('attacker.example:80'), 403)
+    assert.equal(await status(`localhost:${(srv.address() as AddressInfo).port}`), 200)
   })
 })
 
@@ -174,6 +184,17 @@ describe('doggybag', () => {
     assert.equal(m.path, join(d, 'sess.md'))
     assert.ok(readFileSync(join(d, 'latest.md'), 'utf8').startsWith('# Doggybag: session sess'))
     assert.ok(readFileSync(join(d, 'sess.md'), 'utf8').includes('.doggybag/latest.md'))
+  })
+
+  test('keeping no doggybags still keeps the one just packed', (c) => {
+    const { cwd, meta, transcript } = setup(c)
+    meta()
+    utimesSync(join(cwd, '.doggybag', 'old.md'), 1_700_000_000, 1_700_000_000)
+    return withEnv({ AGENTARIUM_DOGGYBAG_KEEP: '0' }, () => {
+      const m = doggybag.pack({ session_id: 'sess', cwd, transcript_path: transcript('2026-01-01T00:00:00Z') }, 'claude-code', 'manual')!
+      assert.ok(existsSync(m.path) && existsSync(m.path.replace(/\.md$/, '.json')))
+      assert.ok(!existsSync(join(cwd, '.doggybag', 'old.md')), 'the older one goes')
+    })
   })
 
   test('start injects the latest doggybag by default', (c) => {

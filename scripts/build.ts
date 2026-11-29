@@ -11,7 +11,8 @@
  *                             compile cache as it goes, so the first hook run after an update is fast.
  *   build.ts --out DIR        also write the compiled tree as plain JavaScript (agentarium/ and scripts/,
  *                             relative .ts imports rewritten to .js, with the data files they read), for
- *                             anyone who wants standard JavaScript to vendor or inspect
+ *                             anyone who wants standard JavaScript to vendor or inspect. DIR is replaced
+ *                             whole, so it must be new, empty or an earlier build
  *   build.ts hooks            write the three hook files from the mod catalogue (scripts/mods.ts):
  *                             hooks/hooks.json (Claude Code), copilot-hooks.json, vscode-hooks.json
  *   build.ts hooks --check    exit 1 when a hook file is not what the catalogue gives (CI and the tests)
@@ -20,10 +21,10 @@
  *
  * Env: AGENTARIUM_HOME (where the compile cache lives). Node.js 22.18+, built-ins only.
  */
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { homedir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 
 import { HOOK_EVENTS, stepsFor, type HookEvent, type ModDefinition, type Platform } from '../agentarium/core/index.ts'
 import type { ToolKind } from '../agentarium/engine/evidence.ts'
@@ -165,7 +166,25 @@ export function sources(): string[] {
 export const toJs = (js: string) =>
   js.replace(/(\bfrom\s*['"]|\bimport\s*\(\s*['"]|\bimport\s+['"])(\.{1,2}\/[^'"]+)\.ts(['"])/g, '$1$2.js$3')
 
+/** May `--out` empty this folder? It is deleted whole first, so only one that isn't there yet, is empty
+ *  or holds an earlier build: never the repository, the home folder or a folder holding either. */
+export function replaceable(out: string, root = ROOT, home = homedir()): boolean {
+  const dir = resolve(out)
+  const holds = (d: string, p: string) => p === d || p.startsWith(d.endsWith(sep) ? d : d + sep)
+  if (holds(dir, resolve(root)) || holds(dir, resolve(home)) || dirname(dir) === dir) return false
+  if (!existsSync(dir)) return true
+  try {
+    return !readdirSync(dir).length || ['plugin.json', join('scripts', 'launch.mjs'), join('agentarium', 'index.js')].every((f) => existsSync(join(dir, f)))
+  } catch {
+    return false                                       // a file, or a folder it can't read
+  }
+}
+
 async function compileCmd(out: string | null): Promise<number> {
+  if (out && !replaceable(out)) {
+    process.stdout.write(`build: won't empty ${out}: it isn't new, empty or an earlier build. Pick another folder for --out.\n`)
+    return 1
+  }
   const { compiled } = await import('./launch.mjs')
   const cache = join(process.env.AGENTARIUM_HOME || join(homedir(), '.agentarium'), 'cache', 'js')
   const files = sources()

@@ -26,7 +26,7 @@ import type { Decision, HookHandler } from '../agentarium/core/index.ts'
 import * as currency from '../agentarium/engine/currency.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import { DEFAULTS, detect, type Loop, type Options } from '../agentarium/engine/loops.ts'
-import { findTranscript } from '../agentarium/engine/transcripts.ts'
+import { findTranscript, onDisk } from '../agentarium/engine/transcripts.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { premiumBilled } from '../agentarium/platform/registry.ts'
 import { argValue, isMain, type Obj } from '../agentarium/util.ts'
@@ -65,7 +65,7 @@ function copilotLoop(dbPath: string, sid: string, name: string, args: Obj, o: Op
   })
   if (recent.length < o.repeat - 1 || recent.some((k) => k !== key)) return null
   return { rule: 'identical_call', key: 'same:' + key, count: o.repeat, usd: 0,
-    reason: `groundhog: this is the ${o.repeat}th ${name} call in a row with exactly the same input. ` +
+    reason: `groundhog: this is call number ${o.repeat} in a row to ${name} with exactly the same input. ` +
       'The result will be the same. Use the earlier result, or try something different.' }
 }
 
@@ -78,7 +78,7 @@ const guard: HookHandler = (input, ctx) => {
   const o = options()
   let loop: Loop | null
   if (premiumBilled(input.platform)) loop = copilotLoop(ctx.dbPath, input.sessionId, name, input.toolInput, o)   // VS Code's transcript_path isn't Claude JSONL
-  else if (input.transcript) loop = detect(trace.parse(input.transcript, { tail: TAIL_BYTES }), { name, input: input.toolInput }, o)
+  else if (onDisk(input.transcript)) loop = detect(trace.parse(input.transcript, { tail: TAIL_BYTES }), { name, input: input.toolInput }, o)
   else return
   if (!loop) return
   const seen = history(ctx.dbPath, input.sessionId, loop.key)

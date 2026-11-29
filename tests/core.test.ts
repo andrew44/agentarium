@@ -1,6 +1,7 @@
 /** The hook and mod runtime (agentarium/core): translation, decisions, the dispatcher, mods, settings. */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 
 import { runScript, useTemp, withEnv } from './helpers.ts'
@@ -9,7 +10,8 @@ import {
   stepsFor, validate, type Decision, type HookHandler, type ModDefinition, type ModModule,
 } from '../agentarium/core/index.ts'
 import { getAdapter } from '../agentarium/platform/registry.ts'
-import { MODS } from '../scripts/mods.ts'
+import { logErr } from '../agentarium/util.ts'
+import { declaredSettings, MODS } from '../scripts/mods.ts'
 
 let n = 0
 /** A mod with in-memory handlers and a unique id (modules are cached per process by id). */
@@ -119,6 +121,16 @@ describe('dispatch: one process runs every mod on an event', () => {
     assert.equal(d.output?.hookSpecificOutput.permissionDecision, 'deny')
     assert.equal(d.results.find((r) => r.mod === a.id)?.error, 'boom')
     assert.match(readFileSync(t.db + '.err', 'utf8'), /tool_call guard\n.*boom/)
+  })
+
+  test('the error log keeps its newer half once it is full, so a fault on every hook run never fills the disk', (c) => {
+    const t = useTemp(c)
+    writeFileSync(t.db + '.err', Array.from({ length: 300 }, (_, i) => `old line ${i}\n`).join(''))
+    logErr(t.db, 'the newest error', 2000)
+    const log = readFileSync(t.db + '.err', 'utf8')
+    assert.ok(log.length <= 1100, `${log.length} characters`)
+    assert.match(log, /^old line \d+\n/, 'it starts on a whole line')
+    assert.match(log, /old line 299\n\S+ the newest error\n$/)
   })
 
   test('a prompt stops at the first pause; nothing after it runs', async () => {
@@ -254,6 +266,13 @@ describe('settings: declared and checked', () => {
     ])
   })
 
+  test('a number is checked against the bounds its helper applies, so doctor names a value the helper would ignore', () => {
+    const p = checkSettings(declaredSettings(), { AGENTARIUM_COLANDER_MAX_LINES: '5', AGENTARIUM_PARROT_MIN: '60',
+      AGENTARIUM_HOLDUP_MIN_TOKENS: '100', AGENTARIUM_BALLAST_MIN_TOKENS: '500' })
+    assert.deepEqual(p.map((x) => [x.env, x.problem]), [['AGENTARIUM_BALLAST_MIN_TOKENS', 'below 1000'],
+      ['AGENTARIUM_COLANDER_MAX_LINES', 'below 10'], ['AGENTARIUM_HOLDUP_MIN_TOKENS', 'below 500'], ['AGENTARIUM_PARROT_MIN', 'above 50']])
+  })
+
   test('agentarium mods check passes on a clean environment and fails on a typo', (c) => {
     const t = useTemp(c)
     assert.equal(runScript('mods.ts', ['check'], { env: t.env() }).status, 0)
@@ -267,6 +286,25 @@ describe('the repository checks', () => {
   test('lint is clean', () => {
     const p = runScript('lint.ts')
     assert.equal(p.status, 0, p.stdout)
+  })
+
+  test('build --out only empties a folder that is new, empty or an earlier build', async (c) => {
+    const { replaceable, ROOT: root } = await import('../scripts/build.ts')
+    const t = useTemp(c)
+    assert.equal(replaceable(root), false, 'the repository')
+    assert.equal(replaceable(join(root, '..')), false, 'a folder holding it')
+    assert.equal(replaceable(join(root, 'docs')), false, 'a folder with other things in it')
+    assert.equal(replaceable(t.home, '/nowhere', t.home), false, 'the home folder')
+    assert.equal(replaceable(join(t.home, 'new'), '/nowhere', '/nobody'), true)
+    for (const f of ['plugin.json', 'scripts/launch.mjs', 'agentarium/index.js']) {
+      mkdirSync(join(t.home, 'dist', dirname(f)), { recursive: true })
+      writeFileSync(join(t.home, 'dist', f), '')
+    }
+    assert.equal(replaceable(join(t.home, 'dist'), '/nowhere', '/nobody'), true, 'an earlier build')
+    writeFileSync(join(t.mkdir('notes'), 'keep.md'), 'mine')
+    const p = runScript('build.ts', ['--out', join(t.home, 'notes')], { env: t.env() })
+    assert.equal(p.status, 1)
+    assert.equal(readFileSync(join(t.home, 'notes', 'keep.md'), 'utf8'), 'mine')
   })
 
   test('toJs rewrites relative TypeScript imports, and nothing else', async () => {
