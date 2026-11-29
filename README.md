@@ -38,7 +38,7 @@ Most cost tools are receipts: they tell you what you already paid. **agentarium 
 - 🍷 **The right model for every prompt: [sommelier](#-the-flagship-sommelier).** Routes each prompt down to Haiku or up to Opus by what it needs, and routes down harder as your budget runs out, so it lasts.
 - 🔭 **See what's coming, not just what's gone.** agentarium's row in the band, above the prompt box, forecasts the next steps, shows the budget left (in steps), prices a cold cache before it happens, and names the one change that saves most. The terminal status line shows context fill, tokens, cost in £/$/€ and the cache countdown, with the same forecast row under it.
 - 🛡️ **Stop waste automatically.** Guard-rails that catch context floods, loops, scope creep and runaway spend *before* they cost you, each with a one-step override.
-- 🍝 **Read the result, not the noise: [colander](#colander-drains-the-test-run).** A green test run reaches the model as its summary, not 353 passing tests: every successful test run, build, lint and install is strained first, warnings and failures kept, the full output one grep away.
+- 🥣 **Read the result, not the noise: [colander](#colander-drains-the-test-run).** A green test run reaches the model as its summary, not 353 passing tests: every successful test run, build, lint and install is strained first, warnings and failures kept, the full output one grep away.
 - 🧑‍🏫 **Get better at it.** A coach that reviews your prompts, a weekly spend report with three fixes tied to your own numbers, and audits of what every request carries before you type and of what the agent writes back.
 - 🦜 **Say it once.** Spots the instructions you repeat every session and writes them into CLAUDE.md or a slash command, finds what keeps breaking the prompt cache, and checks you're on the plan that fits your usage.
 - 💷 **Know what you're getting for it.** Cost per feature shipped and bug fixed, a price agreed before a task starts, a forensic audit of wasted steps, cost-regression checks (in CI too), and proof that a cheaper setup didn't cost you quality.
@@ -263,7 +263,7 @@ Every automatic helper has a switch, and every switch is an environment variable
 | ✋ hold-up | `AGENTARIUM_HOLDUP` | `block` (pause a prompt of 10,000 tokens or more once; send it again to go ahead) · `warn` · `off`. `AGENTARIUM_HOLDUP_MIN_TOKENS` sets the size; `AGENTARIUM_HOLDUP_BROAD` (`block` · `warn` · `off`, as `AGENTARIUM_HOLDUP` unless set) covers a prompt that is too broad. |
 | 🥗 diet | `AGENTARIUM_DIET` | `block` · `warn` · `off` |
 | 🥗 diet, learning | `AGENTARIUM_DIET_LEARN` | `on` (record how much each program prints, by name only, and ask for a filter when one keeps flooding the context) · `off` |
-| 🍝 colander | `AGENTARIUM_COLANDER` | `on` · `off`. `AGENTARIUM_COLANDER_COMMANDS` adds your own programs (e.g. `ci.sh,just`); `# colander-off` on a command shows all of it |
+| 🥣 colander | `AGENTARIUM_COLANDER` | `on` · `off`. `AGENTARIUM_COLANDER_COMMANDS` adds your own programs (e.g. `ci.sh,just`); `# colander-off` on a command shows all of it |
 | 🥡 doggybag | `AGENTARIUM_DOGGYBAG` | `on` · `off` (no packing, no watching) |
 | 🥡 doggybag, loading the note | `AGENTARIUM_DOGGYBAG_INJECT` | `1` (a new session or `/clear` loads it) · `0` (only says it's there) |
 | 🥡 doggybag, the first cold prompt | `AGENTARIUM_DOGGYBAG_COLD` | `warn` · `block` (pause once) · `off` |
@@ -322,7 +322,7 @@ sommelier picks the model; the controller runs it with budget, haggle and the gu
 | ✋ | **[hold-up](docs/reference.md#hold-up)** | *Should that be a file?* Pauses a prompt that pastes in a huge log, data dump, diff, source file or document (10,000 tokens and up) before it joins the conversation, says what carrying it costs at every later step and what to do instead: point at the file and let the agent grep it. Also pauses a short prompt that is blatantly too broad ("refactor the whole codebase", "fix all the bugs") with no file, function or error named. Send it again to go ahead. In VS Code too, without the money. | hook | ✅ | ❌ |
 | 🤝 | **[haggle](docs/reference.md#haggle)** | *Is this task worth £2?* Quotes a task before it starts (input, output and tool costs), warns when it runs over, and with `haggle £2:` stops the agent at the agreed price until you approve more. | skill + hook | ✅ | ❌ |
 | 🥗 | **[diet](docs/reference.md#diet)** | Stops tool calls that would flood the context (whole lockfiles, unbounded logs) and tells the AI to ask for less. Records how much each program actually prints (sizes only), and learns the commands that flood your own projects. | hook | ✅ | ✅ |
-| 🍝 | **[colander](docs/reference.md#colander)** | *Why is the agent reading 400 passing tests?* When a test run, build, lint or install succeeds, the model gets the summary, the warnings and anything that failed, not the passing tests, progress bars and download chatter. The full output is saved for the agent to grep, so it never runs the suite again to find a line. | hook + tool | ✅ | ✅ |
+| 🥣 | **[colander](docs/reference.md#colander)** | *Why is the agent reading 400 passing tests?* When a test run, build, lint or install succeeds, the model gets the summary, the warnings and anything that failed, not the passing tests, progress bars and download chatter. The full output is saved for the agent to grep, so it never runs the suite again to find a line. | hook + tool | ✅ | ✅ |
 | 🦫 | **[groundhog](docs/reference.md#groundhog)** | Catches the AI going round in circles (the same call again, a command failing over and over, edits made and undone) and makes it change strategy. | hook + skill | ✅ | ✅ |
 | 🐴 | **[blinkers](docs/reference.md#blinkers)** | *Is the AI doing more than I asked?* Spots unrequested docs, tests, dependency and config changes, unrelated refactors and stray files, and asks before expanding the scope. | hook + skill | ✅ | ✅ |
 | ⚓ | **[ballast](docs/reference.md#ballast)** | *Am I dragging the last task into this one?* Notices when you start a new task in a heavy conversation and says what the old context costs per step, with `/clear` or `/compact` as the way out. | hook + skill | ✅ | ❌ |
@@ -616,7 +616,7 @@ And what each helper watches for:
 flowchart LR
     You(["You + your AI assistant"]) -->|every prompt| G["🎛️ controller: 🍷 sommelier · 💳 budget · ✋ hold-up · 🤝 haggle · ⚓ ballast · 🥡 doggybag · 🦜 parrot<br/><i>one decision: which model, worth it, should that paste be a file, carrying old work?</i>"]
     You -->|every tool call| D["🥗 diet<br/><i>is this too big?</i>"]
-    You -->|every test run, build, install| CO["🍝 colander<br/><i>what's worth reading?</i>"]
+    You -->|every test run, build, install| CO["🥣 colander<br/><i>what's worth reading?</i>"]
     You -->|every turn| S["🧮 till · 🥡 doggybag<br/><i>record it, pack it up</i>"]
     S --> DB[("~/.agentarium/<br/>till.db")]
     DB --> R["📊 spend-report"]

@@ -12,7 +12,7 @@ The full detail on every agentarium helper: what it does, how it decides, and wh
 | 🍷 | **sommelier** | hook + skill + tool | [sommelier](#sommelier) |
 | 🎛️ | **the controller** | hook | [controller](#the-controller-one-decision-per-prompt) |
 | 🥗 | **diet** | hook | [diet](#diet) |
-| 🍝 | **colander** | hook + tool | [colander](#colander) |
+| 🥣 | **colander** | hook + tool | [colander](#colander) |
 | 💳 | **budget** | hook | [budget](#budget) |
 | ✋ | **hold-up** | hook | [hold-up](#hold-up) |
 | 🥡 | **doggybag** | hook | [doggybag](#doggybag) |
