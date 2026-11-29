@@ -305,7 +305,7 @@ Each route logs the cache it saw (`cache`: `warm` or `cold`).
 - **Or the evidence says so.** You don't have to say it. In hook mode, the next prompt after a route down also goes to your session's model when the routed work (the subagent's tool calls and the session's since) ended on a failing test, lint or build run, had its change reverted (`git checkout`, `restore`, `reset --hard`, `stash`) or refused, or groundhog caught the session looping. The rules are bang-for-buck's, so a red run followed by a green one is a pass. The proxy reads its own tool loop: on a routed-down conversation, the same checks failing twice in a row, a revert of its own change or a groundhog refusal moves it up one tier straight away, mid-loop, and only fresh evidence moves it again. Both log `escalated` with the evidence as the reason, and the hook's count as misses for learning.
 - **Learning.** `agentarium router learn` runs at every session end (`--quiet`). It counts, per tier, the routes that held and the ones that missed (escalated, or kept on your model with `keep-model:` when sommelier would have routed down). With at least 8 routes in a tier, a miss rate above 20% lowers the threshold above it, so similar prompts route higher; a miss rate under 5% over 20+ routes raises it a little. Offsets stay within −0.3 and +0.2 and are written to `~/.agentarium/sommelier_learned.json`. They are learned **per project** too: a frontend repo and a distributed-systems repo need different thresholds, so each route is logged with the repository's name (never its path; `AGENTARIUM_PROJECT` overrides it), and a project with 8 routes of its own in a tier gets its own offset for that tier, even when it's 0 and the global one isn't. Until then it uses the global offsets. `router learn` lists the projects with their own thresholds, and `router explain` uses the ones for the folder you run it in. `router.json` and `AGENTARIUM_ROUTER_TIERS` still win; `AGENTARIUM_SOMMELIER_LEARN=off` ignores what it learned.
 - **Outcomes.** `learn` also reads bang-for-buck's cost per *successful* result per model. When a cheaper family lands work as often (within 5 points, 5+ successes) for less per success, it suggests a tier swap, e.g. `COMPLEX=sonnet`; `learn --apply-tiers` applies it.
-- **How good is it?** `agentarium router eval` scores the labelled prompts in `data/sommelier-eval.json` and prints the confusion table, with "routed too low" (the costly mistake) and "routed too high" counted separately; `--misses` lists them, `--learned` uses your learned thresholds. Today: 38 of 42 on the right tier, 2 too low. Add your own prompts to the file.
+- **How well it routes.** `agentarium router eval` scores the labelled prompts in `data/sommelier-eval.json` and prints the confusion table, with "routed too low" (the costly mistake) and "routed too high" counted separately; `--misses` lists them, `--learned` uses your learned thresholds. Today: 38 of 42 on the right tier, 2 too low. Add your own prompts to the file.
 - **Your own evaluation set.** Every escalation, and every `keep-model:` on a prompt sommelier would have routed down, is kept as a labelled case in `~/.agentarium/sommelier_eval.json`, labelled one tier above where it landed. By default a case holds only the prompt's hash and its score, so `router eval --mine` checks your thresholds against your own misses without storing what you wrote. `AGENTARIUM_SOMMELIER_EVAL=text` also keeps the wording, so the scorer re-reads it (`--mine --export` prints those in `data/sommelier-eval.json`'s shape, to contribute). `off` keeps nothing.
 - **Regressions fail CI.** `router eval --check` exits 1 when the labelled set routes worse than `--min-accuracy` (default 0.85) or puts more than `--max-under` (default 3) too low, and lists the misses. The tests workflow runs it on every push.
 
@@ -380,7 +380,7 @@ Every token pulled into the conversation is paid for again on every later turn. 
 
 ## colander
 
-*Why is the agent reading 400 passing tests?* A test run, build, lint or install that succeeds prints mostly lines nobody reads: one per passing test, progress bars, download and compile chatter, the same deprecation warning forty times. The model reads every one, and they stay in the context, re-read at every later step. **colander** (`scripts/colander.ts`) is a post-tool hook (`PostToolUse` on `Bash` in Claude Code, `postToolUse` in Copilot CLI) that drains them out before the model sees the result. This is what the model gets from this repository's own `npm test`:
+A test run, build, lint or install that succeeds prints mostly lines nobody reads: one per passing test, progress bars, download and compile chatter, the same deprecation warning forty times. The model reads every one, and they stay in the context, re-read at every later step. **colander** (`scripts/colander.ts`) is a post-tool hook (`PostToolUse` on `Bash` in Claude Code, `postToolUse` in Copilot CLI) that drains them out before the model sees the result. This is what the model gets from this repository's own `npm test`:
 
 ```text
 > test
@@ -455,7 +455,7 @@ Spend is worked out from the token counts till records at the end of each turn, 
 
 ## hold-up
 
-*Should that be a file?* A prompt stays in the conversation for the rest of the session. Paste in a 3,000-line log and all of it is written to the cache with the prompt, then re-read at every later step, though the answer is usually in a few lines the agent could have found with `grep`. **hold-up** (`scripts/holdup.ts`, rules in `agentarium/engine/holdup.ts`) is a step in the [controller](#the-controller-one-decision-per-prompt) that sizes the prompt before it is sent and, from `AGENTARIUM_HOLDUP_MIN_TOKENS` (10,000 tokens, about 40 KB), pauses it once:
+A prompt stays in the conversation for the rest of the session. Paste in a 3,000-line log and all of it is written to the cache with the prompt, then re-read at every later step, though the answer is usually in a few lines the agent could have found with `grep`. **hold-up** (`scripts/holdup.ts`, rules in `agentarium/engine/holdup.ts`) is a step in the [controller](#the-controller-one-decision-per-prompt) that sizes the prompt before it is sent and, from `AGENTARIUM_HOLDUP_MIN_TOKENS` (10,000 tokens, about 40 KB), pauses it once:
 
 ```text
 hold-up: this prompt is about 66,024 tokens over 3,101 lines, mostly a pasted log. Sent, all of it joins the
@@ -510,7 +510,7 @@ There is no price in this notice: what exploring costs depends on the repo, so i
 
 ## doggybag
 
-*Pack up the leftovers.* When the prompt cache goes cold, carrying on in the old session means paying to re-write the whole conversation into the cache again. **doggybag** (`scripts/doggybag.ts`) packs a small digest first, so you can carry on from that instead.
+When the prompt cache goes cold, carrying on in the old session means paying to re-write the whole conversation into the cache again. **doggybag** (`scripts/doggybag.ts`) packs a small digest first, so you can carry on from that instead.
 
 **Where it goes.** Into the project: `<project>/.doggybag/<session id>.md`, plus `.doggybag/latest.md` (always the newest). The folder carries its own `.gitignore` (`*`), so it is never committed whatever your repo's rules are. The newest 10 per project are kept. Set `AGENTARIUM_DOGGYBAG_DIR` to an absolute path to keep them all in one place instead.
 
@@ -555,7 +555,7 @@ They read Claude Code transcripts (the record of every tool call and its result)
 
 ## bang-for-buck
 
-*Cost per outcome.* Stop measuring tokens saved; measure what it costs to get useful work done. **bang-for-buck** (`scripts/bangforbuck.ts`) runs at the end of every turn (`Stop`, and `SessionEnd`) and writes one row per session to the `ledger` table: cost, tokens, tool calls, and the outcomes the agent actually achieved, read from what it did rather than what it said:
+**bang-for-buck** (`scripts/bangforbuck.ts`) runs at the end of every turn (`Stop`, and `SessionEnd`) and writes one row per session to the `ledger` table: cost, tokens, tool calls, and the outcomes the agent actually achieved, read from what it did rather than what it said:
 
 | Outcome | Counted when |
 |---|---|
@@ -574,7 +574,7 @@ Ask *"is the AI worth the money?"* or run `agentarium bang-for-buck` for the las
 
 ## haggle
 
-*Agree a price before work starts.* **haggle** (`scripts/haggle.ts`) quotes substantial tasks the moment you send them (`UserPromptSubmit`), tracks the spend as the work runs (`PreToolUse`), and stops the agent at an agreed maximum.
+**haggle** (`scripts/haggle.ts`) quotes substantial tasks the moment you send them (`UserPromptSubmit`), tracks the spend as the work runs (`PreToolUse`), and stops the agent at an agreed maximum.
 
 **The quote** is built from how the task is likely to run, learnt from your own ledger: typical turns per task scaled by how complex the prompt is (the same scoring sommelier uses), the context each request re-reads (cache reads), what each turn adds (tool results: cache writes) and what the model writes (output). The range is half to twice the turns. Once contracts have finished, quotes are calibrated by how far off earlier ones were.
 
@@ -596,7 +596,7 @@ haggle: complex task, quoted £1.20 (likely £0.55–£2.90: input £0.40, tools
 
 ## sherlock
 
-*Find the hidden waste.* A forensic audit of what the agent actually did, step by step. **sherlock** (`scripts/sherlock.ts`) finds the steps that added cost but no information:
+A forensic audit of what the agent actually did, step by step. **sherlock** (`scripts/sherlock.ts`) finds the steps that added cost but no information:
 
 | Finding | What it means |
 |---|---|
@@ -613,7 +613,7 @@ Each finding is costed: a wasted result is written into the cache once and re-re
 
 ## waistline
 
-*AI cost regression testing.* Treat cost creep like a performance regression: catch it before it becomes normal. **waistline** (`scripts/waistline.ts`) compares equivalent work across two periods of the ledger, or against a saved baseline:
+**waistline** (`scripts/waistline.ts`) treats cost creep as a regression, like a slower test suite. It compares equivalent work across two periods of the ledger, or against a saved baseline:
 
 - median cost per session, cost per result, and per kind of task (feature, bug fix, ...)
 - context consumption: average context per request and peak context
@@ -635,7 +635,7 @@ node scripts/waistline.ts --baseline .agentarium-baseline.json --transcripts ./a
 
 ## taste-test
 
-*Never sacrifice quality for savings.* Compare two runs of the same task, a baseline and an optimised one (a cheaper model, a trimmed CLAUDE.md, a new prompt), and prove whether the saving survived. **taste-test** (`scripts/tastetest.ts`):
+**taste-test** (`scripts/tastetest.ts`) compares two runs of the same task, a baseline and an optimised one (a cheaper model, a trimmed CLAUDE.md, a new prompt), and shows whether the saving kept the same quality:
 
 - **cost and tokens** from each side's transcript (or `--a-cost` / `--b-cost`);
 - **quality** from evidence: your tests, linter and type checker run in each side's working copy (auto-detected from package.json, pyproject.toml, Cargo.toml, go.mod, or `--check "cmd"`), plus each transcript's own signals (did the last test run pass, how many tool calls failed);
@@ -652,7 +652,7 @@ agentarium taste-test --a <session-a> --a-dir ../taste-a --b <session-b> --b-dir
 
 ## spring-clean
 
-*Context hygiene.* Instruction files are sent with every request of every session, so a stale line is paid for again and again. **spring-clean** (`scripts/springclean.ts`) audits `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `~/.claude/CLAUDE.md`, `@imports`, `AGENTS.md`, `.github/copilot-instructions.md`, Cursor and Windsurf rules, nested instruction files and `.mcp.json` for:
+Instruction files are sent with every request of every session, so a stale line is paid for again and again. **spring-clean** (`scripts/springclean.ts`) audits `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `~/.claude/CLAUDE.md`, `@imports`, `AGENTS.md`, `.github/copilot-instructions.md`, Cursor and Windsurf rules, nested instruction files and `.mcp.json` for:
 
 | Finding | Example |
 |---|---|
@@ -669,7 +669,7 @@ It proposes a cleanup with the tokens it saves per request and an estimate per m
 
 ## groundhog
 
-*Stop the AI living the same few minutes over and over.* **groundhog** (`scripts/groundhog.ts`) is a pre-tool hook (`PreToolUse` on every tool in Claude Code; `preToolUse` in Copilot CLI) that catches loops before they get expensive:
+**groundhog** (`scripts/groundhog.ts`) is a pre-tool hook (`PreToolUse` on every tool in Claude Code; `preToolUse` in Copilot CLI) that catches loops before they get expensive:
 
 | Loop | Caught when |
 |---|---|
@@ -721,7 +721,7 @@ The OutcomeEngine gives every session one status, from what happened:
 
 ## split-the-bill
 
-*Cost attribution.* AI spend in the terms engineering managers and finance teams use. **split-the-bill** (`scripts/splitthebill.ts`) splits the ledger by:
+AI spend in the terms engineering managers and finance teams use. **split-the-bill** (`scripts/splitthebill.ts`) splits the ledger by:
 
 | Dimension | From |
 |---|---|
@@ -748,7 +748,7 @@ Copilot sessions are counted (sessions, prompts, which are premium requests, and
 
 ## bazaar
 
-*Provider arbitrage.* Not just Haiku instead of Opus: the cheapest equivalent capability across the provider market. **bazaar** (`scripts/bazaar.ts`) takes the work you actually did, split by how it was billed (fresh input, cache writes, cache reads, output, per model), and prices exactly that workload on every offering in the catalogue: the same model on another cloud, and comparable models from other providers. Cached-token prices apply where an offering lists them; where it doesn't, cache reads are charged as fresh input.
+**bazaar** (`scripts/bazaar.ts`) takes the work you actually did, split by how it was billed (fresh input, cache writes, cache reads, output, per model), and prices exactly that workload on every offering in the catalogue: the same model on another cloud, and comparable models from other providers. Cached-token prices apply where an offering lists them; where it doesn't, cache reads are charged as fresh input.
 
 Then it filters and ranks on value, not price:
 
@@ -781,7 +781,7 @@ agentarium bazaar list                                                         #
 
 ## blinkers
 
-*Scope guard.* Scope creep costs twice: the tokens to write the extra change, and the time to review it. **blinkers** (`scripts/blinkers.ts`) keeps the agent on the job you asked for, without telling it to write less code. On every prompt it notes what was asked (only the files, names and kinds of work mentioned, never the text); before every edit it compares the change with that:
+Scope creep costs twice: the tokens to write the extra change, and the time to review it. **blinkers** (`scripts/blinkers.ts`) keeps the agent on the job you asked for, without telling it to write less code. On every prompt it notes what was asked (only the files, names and kinds of work mentioned, never the text); before every edit it compares the change with that:
 
 | Finding | Caught when |
 |---|---|
@@ -811,7 +811,7 @@ Each decision is logged to `blinkers_events`, and each session's out-of-scope sp
 
 ## crystal-ball
 
-*Spend simulator.* A financial planning tool for AI adoption, rather than a usage monitor. **crystal-ball** (`scripts/crystalball.ts`) estimates monthly spend for a workflow before you adopt it, across every model and provider in the catalogue:
+**crystal-ball** (`scripts/crystalball.ts`) estimates monthly spend for a workflow before you adopt it, across every model and provider in the catalogue:
 
 ```bash
 agentarium crystal-ball --devs 10 --tasks 20 --input 50000 --output 5000
@@ -838,7 +838,7 @@ Copilot bills seats and premium requests, not tokens, so it isn't simulated.
 
 ## deadwood
 
-*Dead work.* Not AI spend: wasted AI spend. **deadwood** (`scripts/deadwood.ts`) reports, for a month, what was spent on work that produced nothing:
+**deadwood** (`scripts/deadwood.ts`) reports, for a month, what was spent on work that produced nothing:
 
 | Dead work | What counts |
 |---|---|
@@ -861,7 +861,7 @@ The report gives dead spend and its share, the change from last month, dead work
 
 ## pack-light
 
-*Fixed overhead.* Before you type a word, every request already holds the system prompt, every connected MCP server's tool definitions, a line per installed skill and your instruction files, and that load is re-sent with every step of every session. **pack-light** (`scripts/packlight.ts`) measures it from your own Claude Code transcripts:
+Before you type a word, every request already holds the system prompt, every connected MCP server's tool definitions, a line per installed skill and your instruction files, and that load is re-sent with every step of every session. **pack-light** (`scripts/packlight.ts`) measures it from your own Claude Code transcripts:
 
 | It reports | How |
 |---|---|
@@ -882,7 +882,7 @@ Read-only. Nothing is called unused when there are no sessions in the period. In
 
 ## ballast
 
-*Context carried between tasks.* Every step re-sends the whole conversation. Start a different task in the same chat and the last task comes along, re-read at every step of the new one. **ballast** (`scripts/ballast.ts`, rules in `agentarium/engine/ballast.ts`) is a prompt hook (`UserPromptSubmit`, Claude Code) that speaks up when the conversation is over `AGENTARIUM_BALLAST_MIN_TOKENS` (60,000) and:
+Every step re-sends the whole conversation. Start a different task in the same chat and the last task comes along, re-read at every step of the new one. **ballast** (`scripts/ballast.ts`, rules in `agentarium/engine/ballast.ts`) is a prompt hook (`UserPromptSubmit`, Claude Code) that speaks up when the conversation is over `AGENTARIUM_BALLAST_MIN_TOKENS` (60,000) and:
 
 | Rule | When |
 |---|---|
@@ -897,7 +897,7 @@ Each rule speaks once per size band per session, with the cost of re-reading the
 
 ## waffle
 
-*Output spend.* Output tokens cost five times input tokens and are never cached. **waffle** (`scripts/waffle.ts`, rules in `agentarium/engine/verbosity.ts`) splits a session's output three ways, estimated from the transcript: the **replies** you read, the **tool input** the agent wrote (edits, new files, commands) and **thinking** (the rest of the billed output). Then it costs the avoidable part:
+Output tokens cost five times input tokens and are never cached. **waffle** (`scripts/waffle.ts`, rules in `agentarium/engine/verbosity.ts`) splits a session's output three ways, estimated from the transcript: the **replies** you read, the **tool input** the agent wrote (edits, new files, commands) and **thinking** (the rest of the billed output). Then it costs the avoidable part:
 
 | Finding | What counts |
 |---|---|
@@ -916,7 +916,7 @@ agentarium waffle --days 7             # every session this week, wordiest first
 
 ## cold-snap
 
-*Prompt-cache misses.* While the cache is warm, re-sending the conversation costs a tenth of the input price. Each time it goes cold, the whole context is written to the cache again at 1.25x the input price (2x for the 1-hour cache). **cold-snap** (`scripts/coldsnap.ts`, rules in `agentarium/engine/coldcache.ts`) finds every rebuild in a session: a main-thread request, not the first, whose cache write is 10,000+ tokens and more than half its context. Each gets a cause:
+While the cache is warm, re-sending the conversation costs a tenth of the input price. Each time it goes cold, the whole context is written to the cache again at 1.25x the input price (2x for the 1-hour cache). **cold-snap** (`scripts/coldsnap.ts`, rules in `agentarium/engine/coldcache.ts`) finds every rebuild in a session: a main-thread request, not the first, whose cache write is 10,000+ tokens and more than half its context. Each gets a cause:
 
 | Cause | When | The fix |
 |---|---|---|
@@ -938,7 +938,7 @@ Read-only. [coach](#coach) lists a session's rebuilds too; cold-snap costs them,
 
 ## parrot
 
-*What you keep repeating.* A rule typed in a prompt lasts one session; the same rule in CLAUDE.md lasts for all of them. **parrot** (`scripts/parrot.ts`, rules in `agentarium/engine/parrot.ts`) looks for three kinds of repeat:
+A rule typed in a prompt lasts one session; the same rule in CLAUDE.md lasts for all of them. **parrot** (`scripts/parrot.ts`, rules in `agentarium/engine/parrot.ts`) looks for three kinds of repeat:
 
 | Kind | What counts | The fix |
 |---|---|---|
@@ -961,7 +961,7 @@ agentarium parrot report --here --min 2 --days 90
 
 ## fishingrod
 
-*The why behind each notice.* A notice that only says a prompt is expensive fixes one prompt. **fishingrod** (lessons in `agentarium/engine/lessons.ts`, command `scripts/fishingrod.ts`) adds the why and the how to the prompt-time notices:
+A notice that only says a prompt is expensive fixes one prompt. **fishingrod** (lessons in `agentarium/engine/lessons.ts`, command `scripts/fishingrod.ts`) adds the why and the how to the prompt-time notices:
 
 | Lesson | Added to | What it explains |
 |---|---|---|
@@ -990,7 +990,7 @@ agentarium fishingrod cold-cache       # one in full (--json for the fields)
 
 ## all-you-can-eat
 
-*Plan fit.* The same Claude Code work can be paid for per token or by subscription. till prices every session at API rates whichever you use, so your ledger already holds the pay-as-you-go price of your real work. **all-you-can-eat** (`scripts/allyoucaneat.ts`) sets it against each plan in `data/plans.json` (pay-as-you-go, Pro, Max 5x, Max 20x):
+The same Claude Code work can be paid for per token or by subscription. till prices every session at API rates whichever you use, so your ledger already holds the pay-as-you-go price of your real work. **all-you-can-eat** (`scripts/allyoucaneat.ts`) sets it against each plan in `data/plans.json` (pay-as-you-go, Pro, Max 5x, Max 20x):
 
 - **A typical month**: the average of your full months in the ledger (default the last 3, `--months N`), or this month projected to its end once 7 days are in.
 - **On pay-as-you-go** (`--plan api`, or no plan): which subscriptions cost less than your typical month, and the most you'd save.
@@ -1014,7 +1014,7 @@ Subscriptions have usage limits that reset every few hours and weekly, so a plan
 
 ## cache-buster
 
-*Will this edit make the cache start again?* The prompt cache keys on the start of each request: CLAUDE.md and CLAUDE.local.md (in the project, the folders above it and `~/.claude`), the files they import with `@path`, settings (`.claude/settings.json`, `settings.local.json`), the MCP server list (`.mcp.json`, `~/.claude.json`) and the skill, command and agent listings (`.claude/skills`, `commands`, `agents`). Change one mid-session and the next request that picks the change up writes the whole conversation to the cache again: the "prefix change" [cold-snap](#cold-snap) finds afterwards. **cache-buster** (`scripts/cachebuster.ts`, rules in `agentarium/engine/prefix.ts`) is a `PreToolUse` hook on `Edit|Write|MultiEdit|NotebookEdit` that catches it before the edit:
+The prompt cache keys on the start of each request: CLAUDE.md and CLAUDE.local.md (in the project, the folders above it and `~/.claude`), the files they import with `@path`, settings (`.claude/settings.json`, `settings.local.json`), the MCP server list (`.mcp.json`, `~/.claude.json`) and the skill, command and agent listings (`.claude/skills`, `commands`, `agents`). Change one mid-session and the next request that picks the change up writes the whole conversation to the cache again: the "prefix change" [cold-snap](#cold-snap) finds afterwards. **cache-buster** (`scripts/cachebuster.ts`, rules in `agentarium/engine/prefix.ts`) is a `PreToolUse` hook on `Edit|Write|MultiEdit|NotebookEdit` that catches it before the edit:
 
 ```text
 cache-buster: CLAUDE.md is part of the instructions, which sits at the start of every request. Changing it mid-session
@@ -1032,7 +1032,7 @@ more than a warm read. If this task doesn't need it now, make the edit at the en
 
 ## too-many-cooks
 
-*Is this subagent worth sending?* A subagent starts cold: it loads its own system prompt and tools and re-reads whatever it needs. [sherlock](#sherlock) costs the overlapping and needless ones after the session; **too-many-cooks** (`scripts/toomanycooks.ts`) is a `PreToolUse` hook on `Agent|Task` that catches them as they are sent. Its rules are sherlock's (`agentarium/engine/forensics.ts`):
+A subagent starts cold: it loads its own system prompt and tools and re-reads whatever it needs. [sherlock](#sherlock) costs the overlapping and needless ones after the session; **too-many-cooks** (`scripts/toomanycooks.ts`) is a `PreToolUse` hook on `Agent|Task` that catches them as they are sent. Its rules are sherlock's (`agentarium/engine/forensics.ts`):
 
 | Rule | When |
 |---|---|
@@ -1050,7 +1050,7 @@ Each finding is priced at what your subagents have really cost: a `SubagentStop`
 
 ## kettle
 
-*How long have I got?* When Claude Code stops and waits for you (it has finished, or it needs a permission), the cache keeps counting down. **kettle** (`scripts/kettle.ts`) is a `Notification` hook (`idle_prompt`, `permission_prompt`, `agent_needs_input`) that puts the deadline and the money into a notification:
+When Claude Code stops and waits for you (it has finished, or it needs a permission), the cache keeps counting down. **kettle** (`scripts/kettle.ts`) is a `Notification` hook (`idle_prompt`, `permission_prompt`, `agent_needs_input`) that puts the deadline and the money into a notification:
 
 ```text
 kettle: 3:20 to reply before the cache goes cold (62,010 tokens, about £0.23 at risk)
@@ -1065,7 +1065,7 @@ kettle: 3:20 to reply before the cache goes cold (62,010 tokens, about £0.23 at
 
 ## receipt
 
-*What did this branch cost?* Claude Code tags every transcript line with the git branch it was on, so **receipt** (`scripts/receipt.ts`) adds up exactly the requests made on the current branch in this repository: every session, subagents included, over the last 90 days (`--days N`):
+Claude Code tags every transcript line with the git branch it was on, so **receipt** (`scripts/receipt.ts`) adds up exactly the requests made on the current branch in this repository: every session, subagents included, over the last 90 days (`--days N`):
 
 ```bash
 agentarium receipt                                   # AI-Cost: £1.42 (3 sessions, 38 requests, 71% cache reads)
@@ -1080,7 +1080,7 @@ When sommelier routed prompts in those sessions, the line says how many and what
 
 ## dry-run
 
-*What will this cost before I install it?* Everything installed adds to the fixed load every request carries ([pack-light](#pack-light) measures it afterwards). **dry-run** (`scripts/dryrun.ts`) prices an addition first:
+Everything installed adds to the fixed load every request carries ([pack-light](#pack-light) measures it afterwards). **dry-run** (`scripts/dryrun.ts`) prices an addition first:
 
 ```bash
 agentarium dry-run skill path/to/skill               # its line in the skill listing, and what each use loads
@@ -1100,7 +1100,7 @@ The monthly figure uses pack-light's rate: each token is re-read at every reques
 
 ## rate-my-prompt
 
-*Will this prompt be expensive?* A vague prompt costs more than its own tokens: the agent searches for the code, guesses what done means, wanders into extra work and writes long replies. **rate-my-prompt** (`scripts/ratemyprompt.ts`, rules in `agentarium/engine/promptscore.ts`) scores a prompt out of 10, to one decimal place, on five criteria worth 2 points each:
+A vague prompt costs more than its own tokens: the agent searches for the code, guesses what done means, wanders into extra work and writes long replies. **rate-my-prompt** (`scripts/ratemyprompt.ts`, rules in `agentarium/engine/promptscore.ts`) scores a prompt out of 10, to one decimal place, on five criteria worth 2 points each:
 
 | Criterion | Up for | Down for |
 |---|---|---|

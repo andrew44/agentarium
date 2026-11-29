@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * agentarium / bazaar: find the cheapest equivalent capability across the whole AI provider market,
- * not just a cheaper model from one vendor.
+ * agentarium / bazaar: find the cheapest equivalent capability across the AI provider market: the same
+ * model on another cloud, or a comparable model from another vendor.
  *
  * Takes the work you actually did (from the ledger: fresh input, cache writes, cache reads and output,
  * per model) and prices exactly that workload on every equivalent offering in the catalogue: the same

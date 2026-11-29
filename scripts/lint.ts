@@ -9,7 +9,8 @@
  *   dash        no em dash, no en dash used as punctuation (a range such as £0.55–£2.90 is fine), and in
  *               Markdown no spaced hyphen standing in for one
  *   spelling    UK English: optimise, behaviour, analyse, organisation, catalogue ...
- *   filler      none of the words the house style rules out (seamless, leverage, delve ...)
+ *   filler      none of the words the house style rules out (seamless, leverage, delve, powerful ...)
+ *   pattern     no "not just X", and in Markdown no italic hook question ("*Should that be a file?* Pauses ...")
  * Code:
  *   frontmatter every SKILL.md starts with name and description, and no plain YAML value holds ": " or " #"
  *               (YAML reads those as a mapping or a comment: write the text as a block, description: >-)
@@ -46,7 +47,7 @@ const SPELLING: [RegExp, string][] = [
   [/\b(labeled|labeling)\b/gi, 'labelled'], [/\b(canceled|canceling)\b/gi, 'cancelled'], [/\b(modeling)\b/gi, 'modelling'],
 ]
 const KEEP = new Set(['customize'])               // the Copilot app's own button label
-const FILLER = /\b(delve|delves|seamless(ly)?|robust|leverag(e|es|ed|ing)|comprehensive|cutting-edge|game-changer|empower(s|ed)?|streamlin(e|es|ed|ing)|elevat(e|es|ed|ing))\b/gi
+const FILLER = /\b(delve|delves|seamless(ly)?|robust|leverag(e|es|ed|ing)|comprehensive|cutting-edge|game-changer|empower(s|ed)?|streamlin(e|es|ed|ing)|elevat(e|es|ed|ing)|powerful|unlock(s|ed|ing)?)\b/gi
 
 /** Markdown files people read, and the files whose comments count as prose. */
 function files(): { md: string[], code: string[] } {
@@ -89,6 +90,8 @@ function checkProse(file: string, lines: [number, string][], out: Problem[], mar
       }
     }
     for (const m of line.matchAll(FILLER)) out.push({ file, line: n, rule: 'filler', message: `${m[0]}: say what it does instead` })
+    if (/\b(not|n't) just\b/i.test(line)) out.push({ file, line: n, rule: 'pattern', message: '"not just X": say what it does' })
+    if (markdown && /(^|\| )\*[A-Z][^*|]{3,90}\?\* /.test(raw)) out.push({ file, line: n, rule: 'pattern', message: 'an italic hook question: start with what it does' })
   }
 }
 

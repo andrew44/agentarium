@@ -12,7 +12,7 @@
 
 ### 🌱 Start here: the basics
 
-New to AI? These three short guides explain the ideas everything else builds on, in plain English first and then in depth.
+These three short guides explain the ideas everything else builds on, for readers new to AI: plain English first, then in depth.
 
 | Guide | Read it to... |
 |---|---|

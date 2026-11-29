@@ -10,7 +10,7 @@ agentarium is made of three kinds of helper. This page lists every one, says wha
 | **Hooks** | The assistant runs them automatically at set moments (a prompt is sent, a tool is about to run, a session ends). | do nothing. Tune or switch them off with settings. |
 | **Tools** | Scripts you run yourself from a terminal. | run them when you want a number, a view or a change of setup. |
 
-New to tokens, the prompt cache or why context costs money? Read [How tokens work](how-tokens-work.md) first, then [Saving tokens](saving-tokens.md) for habits that pair well with these helpers.
+If tokens, the prompt cache or why context costs money are new to you, read [How tokens work](how-tokens-work.md) first, then [Saving tokens](saving-tokens.md) for habits that pair well with these helpers.
 
 ---
 

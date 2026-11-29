@@ -2,7 +2,7 @@
 
 # Configuration
 
-agentarium works out of the box. Everything here is optional.
+agentarium needs no configuration. Everything here is optional.
 
 Settings are environment variables. Set them in your shell profile, or in Claude Code's `settings.json` under `"env"`:
 

@@ -9,7 +9,7 @@ Everything you need to get agentarium running, from the one-minute install to te
 - [Claude Code: install the plugin](#claude-code-install-the-plugin) (recommended)
 - [The one-line installer](#the-one-line-installer) (Copilot CLI, no Node.js, or the `agentarium` command)
 - [Install pieces individually](#install-pieces-individually)
-- [Where do you use Claude Code?](#where-do-you-use-claude-code): terminal, desktop app, web
+- [Terminal, desktop app or web](#terminal-desktop-app-or-web)
 - [GitHub Copilot CLI](#github-copilot-cli)
 - [The GitHub Copilot app](#the-github-copilot-app) (desktop)
 - [Copilot in VS Code](#copilot-in-vs-code)
@@ -101,7 +101,7 @@ irm https://raw.githubusercontent.com/andrew44/agentarium/main/install.ps1 | iex
 
 Then restart Claude Code or Copilot CLI. That's it.
 
-**No Claude Code or Copilot CLI yet?** The installer adds agentarium to the assistants it finds, so install at least one first: [Claude Code](https://code.claude.com/docs/en/setup) or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli). Then run the line above again.
+**Without Claude Code or Copilot CLI.** The installer adds agentarium to the assistants it finds, so install at least one first: [Claude Code](https://code.claude.com/docs/en/setup) or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli). Then run the line above again.
 
 How to open a terminal: on a **Mac** press `Cmd + Space`, type `Terminal`, press Enter. On **Windows** click Start, type `PowerShell`, press Enter.
 
@@ -189,7 +189,7 @@ How to open a terminal: on a **Mac** press `Cmd + Space`, type `Terminal`, press
 
 ---
 
-## Where do you use Claude Code?
+## Terminal, desktop app or web
 
 ```mermaid
 flowchart TD
@@ -211,7 +211,7 @@ Works in **local** and **SSH** sessions (not cloud sessions).
 2. Click **+** next to the prompt box, then **Add plugins**. Add the marketplace `andrew44/agentarium` and install **agentarium**.
 3. Use the same menu (**Plugins**, then **Manage plugins**) to switch it on or off later. Anything you install in the terminal shows up here too, and vice versa.
 
-Just want the coach in the desktop app? `npx skills@latest add andrew44/agentarium --skill coach -g`.
+For only the coach in the desktop app: `npx skills@latest add andrew44/agentarium --skill coach -g`.
 
 ### Web (claude.ai/code)
 

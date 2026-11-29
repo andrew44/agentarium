@@ -13,8 +13,8 @@ This builds on [How tokens work](how-tokens-work.md). If terms like *input*, *ou
 1. **One task, one conversation.** Long chats re-send their whole history with every message.
 2. **Don't paste masses of text.** Point the AI at what matters, or have a cheap model read the pile and summarise it.
 3. **Ask for less output.** Writing costs about five times as much as reading.
-4. **Work with the cache, not against it.** Keep going while it's warm; hand off cleanly when you stop.
-5. **Pick the model for the job, not for the price tag.** A cheap model that needs five attempts can cost more than an expensive one that gets it right first time.
+4. **Keep the cache warm.** Keep going while it's warm; hand off cleanly when you stop.
+5. **Pick the model for the task.** A cheap model that needs five attempts can cost more than an expensive one that gets it right first time.
 6. **Get the prompt right first time.** Every retry re-reads everything.
 7. **Keep standing instructions lean.** Anything loaded at the start is paid for on every turn.
 
@@ -98,7 +98,7 @@ Output tokens typically cost **about five times** as much as input tokens, and e
 
 ---
 
-## 4. Work with the cache, not against it
+## 4. Keep the cache warm
 
 The prompt cache lets the AI re-read recent conversation at roughly a tenth of the normal price, but it only lasts a short while (usually 5 minutes, sometimes an hour). See [How tokens work](how-tokens-work.md#25-the-prompt-cache) for the details, and [Cache is King](cache-is-king.md) for the full set of habits.
 
@@ -112,7 +112,7 @@ The prompt cache lets the AI re-read recent conversation at roughly a tenth of t
 
 ---
 
-## 5. Pick the model for the job, not for the price tag
+## 5. Pick the model for the task
 
 Cheaper models are a great way to save money **on the right tasks**: renaming things, writing simple tests, boilerplate, reading and summarising (see tip 2). **sommelier** routes simple prompts to them automatically for exactly that reason.
 
@@ -183,7 +183,7 @@ These costs are mostly cached and cheap per message, but they add up over hundre
 
 ---
 
-## Measure, don't guess
+## Measuring the effect
 
 Habits are easier to change when you can see the effect.
 

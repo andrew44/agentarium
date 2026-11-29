@@ -91,7 +91,7 @@ async function main(args: string[]): Promise<void> {
   }
   const realClaude = args.includes('--expect-claude-plugin')
   if (realClaude) {
-    // what Claude Code installed, not just that it says so: an entry it can't resolve still "installs"
+    // what Claude Code installed, as well as that it says so: an entry it can't resolve still "installs"
     const want = JSON.parse(readFileSync(join(APP, '.claude-plugin', 'plugin.json'), 'utf8')).version
     const ours = claudePlugins()?.find((p) => p?.id === 'agentarium@agentarium')
     ok(ours?.version === want && isFile(join(ours.installPath ?? '', 'hooks', 'hooks.json')),
