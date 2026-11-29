@@ -105,7 +105,7 @@ export function advise(b: Line, t: Timer): Advice[] {
 
 /** The pane's part of session.start (band.tsx's hook calls it: one such hook per plugin). */
 export async function startPane($: EngineInterface, surface: string | null) {
-  await $.command.register({ name: COMMAND, description: 'Show the session\'s numbers and advice in a pane' })
+  await $.command.register({ name: 'agentarium-pane', description: 'Show the session\'s numbers and advice in a pane' })
   // an app that attached before this plugin started raises no session.attach for it
   const where = surface ?? (await $.session.surfaces())[0] ?? null
   if (where) await openUnasked($, where)
@@ -156,9 +156,9 @@ export function registerPane(on: On) {
   waiting = null
   toldWaiting = false
 
-  on('command.run', { command: COMMAND }, async $ => {
-    await $.store.delete(CLOSED)
-    const placed = await open($)
+  on('command.run', { command: 'agentarium-pane' }, async $ => {   // a literal: validate can see it answers its own command
+    await $.store.delete(CLOSED).catch(() => {})                 // forgetting a close can't stop the opening
+    const placed = await open($).catch((err: unknown) => ({ isPlaced: false, reason: String(err) }))
     waiting = null                 // asked: this reply says it, the timer needn't
     if (placed.isPlaced) return { text: 'Agentarium pane opened.' }
     return { text: `Agentarium pane opened, but nothing here draws it yet: ${placed.reason}. ` +
@@ -175,7 +175,9 @@ export function registerPane(on: On) {
   on('ui.close', { id: PANE }, async ($, e, next) => {
     const closed = await next(e)
     isOpen = false
-    if (e.origin.kind === 'person') await $.store.set(CLOSED, true)
+    if (e.origin.kind === 'person') {
+      await $.store.set(CLOSED, true).catch(err => $.ui.log(`agentarium pane: ${String(err)}`, { to: 'debug' }))
+    }
     return closed
   })
 

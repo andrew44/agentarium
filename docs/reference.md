@@ -920,7 +920,7 @@ agentarium waffle --days 7             # every session this week, wordiest first
 | prefix change | none of the above: something early in the context changed (CLAUDE.md, an MCP server, plugin or skill, settings, an edited or rewound message) | make those changes between sessions |
 | compaction | the context shrank by more than 40% (`/compact` or auto-compact) | none: expected, and never counted as avoidable |
 
-A rebuild's cost is its premium over a warm read: tokens x (write price - read price). For sessions on the 5-minute cache, cold-snap also works out what the 1-hour cache would have done: the breaks of 5 to 60 minutes it would have kept warm, less the dearer writes on every cache write.
+A rebuild's cost is its premium over a warm read: tokens x (the write price minus the read price). For sessions on the 5-minute cache, cold-snap also works out what the 1-hour cache would have done: the breaks of 5 to 60 minutes it would have kept warm, less the dearer writes on every cache write.
 
 ```bash
 agentarium cold-snap                    # the newest session in this folder

@@ -6,10 +6,13 @@
  *   node scripts/lint.ts --json     the problems as JSON
  *
  * Prose (Markdown, and comments in the code):
- *   dash        no em dash, and no en dash used as punctuation (a range such as £0.55–£2.90 is fine)
+ *   dash        no em dash, no en dash used as punctuation (a range such as £0.55–£2.90 is fine), and in
+ *               Markdown no spaced hyphen standing in for one
  *   spelling    UK English: optimise, behaviour, analyse, organisation, catalogue ...
  *   filler      none of the words the house style rules out (seamless, leverage, delve ...)
  * Code:
+ *   frontmatter every SKILL.md starts with name and description, and no plain YAML value holds ": " or " #"
+ *               (YAML reads those as a mapping or a comment: write the text as a block, description: >-)
  *   header      every script and module starts with a doc comment saying what it is for
  *   settings    every AGENTARIUM_* name the code reads is declared (scripts/mods.ts, agentarium/core/settings.ts)
  *               and documented in docs/configuration.md
@@ -72,10 +75,12 @@ function files(): { md: string[], code: string[] } {
 /** The prose of a line: inline code and URLs taken out. */
 const prose = (line: string) => line.replace(/`[^`]*`/g, 'x').replace(/https?:\/\/\S+/g, '').replace(/\]\([^)]*\)/g, ']')
 
-function checkProse(file: string, lines: [number, string][], out: Problem[]): void {
+function checkProse(file: string, lines: [number, string][], out: Problem[], markdown = false): void {
   for (const [n, raw] of lines) {
     const line = prose(raw)
     if (line.includes('—')) out.push({ file, line: n, rule: 'dash', message: 'em dash: use a colon, a comma, brackets or a full stop' })
+    // a spaced hyphen standing in for a dash (a list item's leading "- " is fine)
+    if (markdown && /[\w)"'.] - [\w("'`]/.test(line)) out.push({ file, line: n, rule: 'dash', message: 'a spaced hyphen used as a dash: use a colon, a comma, brackets or a full stop' })
     if (/\s–|–\s/.test(line)) out.push({ file, line: n, rule: 'dash', message: 'en dash as punctuation: use a colon, a comma, brackets or a full stop' })
     for (const [re, fix] of SPELLING) {
       for (const m of line.matchAll(re)) {
@@ -103,6 +108,21 @@ function comments(text: string): [number, string][] {
     }
   })
   return out
+}
+
+function checkFrontmatter(md: string[], out: Problem[]): void {
+  for (const f of md.filter((x) => x.endsWith('SKILL.md'))) {
+    const m = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(f, 'utf8'))
+    if (!m || !/^name: /m.test(m[1]) || !/^description: /m.test(m[1])) {
+      out.push({ file: f, line: 1, rule: 'frontmatter', message: 'starts with ---, name: and description:' })
+      continue
+    }
+    m[1].split('\n').forEach((l, i) => {
+      const kv = /^([a-z-]+):[ \t]+(.*)$/.exec(l)
+      if (!kv || /^[>|"'\[{]/.test(kv[2])) return
+      if (/: | #/.test(kv[2])) out.push({ file: f, line: i + 2, rule: 'frontmatter', message: `${kv[1]}: a plain YAML value can't hold ": " or " #" (use ${kv[1]}: >- and the text on the next lines)` })
+    })
+  }
 }
 
 function checkHeaders(code: string[], out: Problem[]): void {
@@ -191,9 +211,10 @@ export async function lint(): Promise<Problem[]> {
       if (l.trimStart().startsWith('```')) fence = !fence
       else if (!fence) lines.push([i + 1, l])
     })
-    checkProse(f, lines, out)
+    checkProse(f, lines, out, true)
   }
   for (const f of code) if (!f.endsWith('lint.ts')) checkProse(f, comments(readFileSync(f, 'utf8')), out)   // lint.ts names what it rules out
+  checkFrontmatter(md, out)
   checkHeaders(code, out)
   checkSettings(code, out)
   await checkCatalogue(out)
