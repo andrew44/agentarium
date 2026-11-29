@@ -46,6 +46,11 @@ const fanOut = () => PolicyEngine.threshold('AGENTARIUM_TOOMANYCOOKS_FANOUT', 5,
 /** Judge a Task/Agent call about to be made, against what the session already sent. */
 export function judge(t: trace.Trace, input: Obj, limit = fanOut()): Finding | null {
   const sent = t.steps.filter((s) => trace.AGENT_TOOLS.has(s.name) && !s.sidechain)
+  // Claude Code usually writes the call to the transcript before PreToolUse runs (not always: it writes
+  // in the background). The newest call with this brief and no result yet is the one being judged, so it
+  // is left out: otherwise the first subagent of a session overlaps 100% with itself.
+  const self = sent.findLastIndex((s) => s.isError === null && brief(s.input) === brief(input))
+  if (self >= 0) sent.splice(self, 1)
   for (const s of [...sent].reverse()) {
     const share = briefOverlap(s.input, input)
     if (share >= OVERLAP) {

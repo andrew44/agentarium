@@ -17,6 +17,16 @@ function mtime(p: string): number {
   }
 }
 
+/** True when a hook's transcript_path is a file there to read. Claude Code writes the transcript in the
+ *  background, so a new session's first hooks can name one that doesn't exist yet: that is no error. */
+export function onDisk(path: string | null | undefined): path is string {
+  try {
+    return Boolean(path) && statSync(path!).isFile()
+  } catch {
+    return false
+  }
+}
+
 function jsonl(dir: string): string[] {
   try {
     return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, f))

@@ -1,7 +1,7 @@
 /** Shared utilities used by the engine and by both adapters. */
 import './profile.ts'     // fills unset AGENTARIUM_* settings from ~/.agentarium/config.json and the profile
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, readFileSync, readSync, realpathSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isatty } from 'node:tty'
 import { fileURLToPath } from 'node:url'
@@ -28,11 +28,25 @@ export function sha1(text: string): string {
   return createHash('sha1').update(text, 'utf8').digest('hex')
 }
 
-/** Errors go to <db>.err, never to the screen: hooks must stay silent. */
-export function logErr(dbPath: string, msg: string): void {
+/** The size the error log may reach before it keeps only its newer half. */
+export const ERR_LOG_MAX = 1024 * 1024
+
+/** Errors go to <db>.err, never to the screen: hooks must stay silent. Hooks run on every prompt and
+ *  tool call, so a fault that repeats would grow the log without end: past ERR_LOG_MAX the older half goes. */
+export function logErr(dbPath: string, msg: string, max = ERR_LOG_MAX): void {
+  const file = dbPath + '.err'
   try {
     mkdirSync(dirname(dbPath), { recursive: true })
-    appendFileSync(dbPath + '.err', `${now()} ${msg}\n`)
+    try {
+      const size = statSync(file).size
+      if (size > max) {
+        const newer = readFileSync(file).subarray(size - Math.floor(max / 2))
+        writeFileSync(file, newer.subarray(newer.indexOf(10) + 1))   // from a whole line
+      }
+    } catch {
+      // no log yet
+    }
+    appendFileSync(file, `${now()} ${msg}\n`)
   } catch {
     // nowhere left to report it
   }

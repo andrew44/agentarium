@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import { describe, mock, test } from 'node:test'
 
-import { assistant, useTemp, user, writeTranscript } from './helpers.ts'
+import { assistant, useTemp, user, withEnv, writeTranscript } from './helpers.ts'
 
-import { settings } from '../agentarium/config.ts'
+import { DEFAULT_LLM_URL, llmUsable, loadSettings, settings } from '../agentarium/config.ts'
 import * as llm from '../agentarium/engine/llm.ts'
 import * as session from '../agentarium/engine/session.ts'
 import { ALL_CAPABILITIES, BILLING_ANTHROPIC_TOKENS, BILLING_COPILOT_PREMIUM_REQUESTS, Capability } from '../agentarium/platform/capabilities.ts'
@@ -182,4 +182,15 @@ describe('LLM step', () => {
     await session.finalize(getAdapter('claude-code'), { session_id: 'c', transcript_path: path }, s)
     assert.equal(t.session('c')!.label, 'capex')
   })
+
+  test('a setting left empty means its default, not an empty URL or a zero-second wait', () => withEnv({ AGENTARIUM_LLM: '1',
+    AGENTARIUM_LLM_URL: '', AGENTARIUM_LLM_MODEL: ' ', AGENTARIUM_LLM_TIMEOUT: '', AGENTARIUM_LLM_KEY: undefined, OPENAI_API_KEY: undefined }, () => {
+    const s = loadSettings()
+    assert.deepEqual([s.llmUrl, s.llmModel, s.llmTimeout], [DEFAULT_LLM_URL, 'gpt-4o-mini', 12])
+    assert.equal(llmUsable(s), false, 'the default endpoint still needs a key')
+    for (const [raw, want] of [['0', 12], ['-3', 12], ['5', 5], ['60', 15]] as const) {
+      process.env.AGENTARIUM_LLM_TIMEOUT = raw
+      assert.equal(loadSettings().llmTimeout, want, raw)
+    }
+  }))
 })

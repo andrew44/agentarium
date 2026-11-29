@@ -675,6 +675,8 @@ describe('Copilot: each prompt at its own model\'s multiplier', () => {
       assert.deepEqual(cp.sessionRoute({ sessionId: 'fu' }), { model: 'claude-sonnet-4.6', router: 'copilot-fusion-high' })
       assert.equal(cp.sessionModel({ sessionId: 'fu' }), 'claude-sonnet-4.6')
       assert.deepEqual(cp.sessionRoute({ sessionId: 'fu', model: 'copilot-fusion' }), { model: 'claude-sonnet-4.6', router: 'copilot-fusion' })
+      // a Fusion id under `data` (where the session state keeps it) used to recurse until the stack overflowed
+      assert.deepEqual(cp.sessionRoute({ sessionId: 'fu', data: { model: 'copilot-fusion' } }), { model: 'claude-sonnet-4.6', router: 'copilot-fusion' })
       write([
         { type: 'session.start', data: { selectedModel: 'copilot-fusion' } },
         { type: 'assistant.usage', data: { model: 'claude-sonnet-4.6' } },

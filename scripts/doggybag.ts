@@ -75,8 +75,9 @@ function intSetting(v: string | undefined, fallback: number): number {
 const cfg = {
   dir: () => setting('_DIR', '.doggybag'),
   enabled: () => setting('', 'on').trim().toLowerCase() !== 'off',
-  lead: () => intSetting(setting('_LEAD', ''), 60),
-  keep: () => intSetting(setting('_KEEP', ''), 10),
+  lead: () => Math.max(0, intSetting(setting('_LEAD', ''), 60)),
+  // at least one: pruning to none would delete the note just packed
+  keep: () => Math.max(1, intSetting(setting('_KEEP', ''), 10)),
   maxAgeH: () => intSetting(setting('_MAX_AGE_H', ''), 24),
   ttlOverride: () => intSetting(process.env.AGENTARIUM_CACHE_TTL, 0),
   inject: () => !['0', 'off', 'no', 'false'].includes(setting('_INJECT', '1').trim().toLowerCase()),

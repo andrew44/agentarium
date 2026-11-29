@@ -33,7 +33,7 @@ import * as trace from '../agentarium/engine/trace.ts'
 import * as value from '../agentarium/services/value.ts'
 import { premiumBilled } from '../agentarium/platform/registry.ts'
 import { argValue, errText, first, isMain, logErr, readPayload, today, type Obj } from '../agentarium/util.ts'
-import { findTranscript } from '../agentarium/engine/transcripts.ts'
+import { findTranscript, onDisk } from '../agentarium/engine/transcripts.ts'
 import { hook } from './mods.ts'
 
 const round2 = (v: number) => Math.round(v * 100) / 100
@@ -47,7 +47,7 @@ export function recordTranscript(dbPath: string, path: string, sessionId?: strin
 
 /** Turn end and session end: write the session's ledger row (no transcript, no prices: nothing to measure). */
 const record: HookHandler = (input, ctx) => {
-  if (ctx.setting('AGENTARIUM_BANGFORBUCK') === 'off' || premiumBilled(input.platform) || !input.transcript) return
+  if (ctx.setting('AGENTARIUM_BANGFORBUCK') === 'off' || premiumBilled(input.platform) || !onDisk(input.transcript)) return
   recordTranscript(ctx.dbPath, input.transcript, first(input.payload, ['session_id', 'sessionId']))
 }
 

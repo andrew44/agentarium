@@ -10,8 +10,10 @@
 // Nothing is compiled ahead, nothing is committed and nothing is installed: a changed file is a new key.
 //
 // It is the one JavaScript file in agentarium: it is what makes loading TypeScript cheap, so it can't be
-// TypeScript itself. stdin, stdout and the exit code belong to the script it runs. If anything here
-// fails (an older Node.js, an unwritable cache), the script runs exactly as `node script.ts` would.
+// TypeScript itself. stdin, stdout and the exit code belong to the script it runs. If the cache can't
+// work (an unwritable folder, a Node.js without the APIs), the script runs exactly as `node script.ts`
+// would. A Node.js older than 22.18 runs nothing: it says so on stderr, exits 0 so no hook fails, and
+// forgets ~/.agentarium/node if that names it, so scripts/run.sh finds a working one next time.
 //
 // Env: AGENTARIUM_COMPILE_CACHE  on (default) | off: let Node.js strip the types on every run
 //      AGENTARIUM_HOME           where the cache lives (default ~/.agentarium)
@@ -96,10 +98,35 @@ export function install(dir) {
   }))
 }
 
+/** Is this Node.js older than 22.18 (no type stripping by default, no node:sqlite without a flag)? */
+export function tooOld(version = process.versions.node) {
+  const [a, b] = String(version).replace(/^v/, '').split('.').map(Number)
+  return a < 22 || (a === 22 && b < 18)
+}
+
+/** Forget ~/.agentarium/node when it names this Node.js, so scripts/run.sh looks for another next time. */
+export function forgetCachedNode(home = process.env.AGENTARIUM_HOME || join(homedir(), '.agentarium')) {
+  const file = join(home, 'node')
+  try {
+    const cached = readFileSync(file, 'utf8').split(/\r?\n/)[0].trim()
+    if (cached && real(cached) === real(process.execPath)) unlinkSync(file)
+  } catch {
+    // nothing cached
+  }
+}
+
 async function main() {
   const name = process.argv[2]
   if (!name) {
     process.stderr.write('usage: node scripts/launch.mjs <script.ts> [args...]\n')
+    return
+  }
+  // run.sh trusts the Node.js it cached, which can since have become an older one (a downgrade, another
+  // version linked in its place). Every hook would then crash: forget it and step aside, exit code 0.
+  if (tooOld()) {
+    forgetCachedNode()
+    process.stderr.write(`agentarium: Node.js 22.18+ is needed, and this is ${process.version}. Run the installer to get a ` +
+      'private copy: curl -fsSL https://raw.githubusercontent.com/andrew44/agentarium/main/install.sh | sh\n')
     return
   }
   const script = isAbsolute(name) ? name : resolve(here, name)

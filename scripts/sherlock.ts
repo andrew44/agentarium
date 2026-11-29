@@ -23,7 +23,7 @@ import { investigate, type Investigation } from '../agentarium/engine/forensics.
 import * as trace from '../agentarium/engine/trace.ts'
 import { premiumBilled } from '../agentarium/platform/registry.ts'
 import { argValue, errText, first, fmt, isMain, logErr, readPayload, type Obj } from '../agentarium/util.ts'
-import { findTranscript } from '../agentarium/engine/transcripts.ts'
+import { findTranscript, onDisk } from '../agentarium/engine/transcripts.ts'
 import { hook } from './mods.ts'
 
 const KIND_NAMES: Record<string, string> = {
@@ -61,7 +61,7 @@ export function markdown(r: Obj, money: [string, string, number] = currency.curr
 
 /** Session end: the session's costed waste, as one row of sherlock_events. */
 const log: HookHandler = (input, ctx) => {
-  if (ctx.setting('AGENTARIUM_SHERLOCK') === 'off' || premiumBilled(input.platform) || !input.transcript) return
+  if (ctx.setting('AGENTARIUM_SHERLOCK') === 'off' || premiumBilled(input.platform) || !onDisk(input.transcript)) return
   const r = analyse(input.transcript)
   if (!r.tool_calls) return
   const top = r.findings[0]

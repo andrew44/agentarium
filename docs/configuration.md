@@ -91,7 +91,7 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 | `AGENTARIUM_COLANDER_MAX_LINES` | `60` | colander shows at most this many lines of a strained output (10 to 2,000), plus every failure and the 20 lines after it. |
 | `AGENTARIUM_COLANDER_COMMANDS` | none | More programs for colander to strain, by name, comma separated, e.g. `ci.sh,just`. |
 | `AGENTARIUM_HOLDUP` | `block` | A prompt that pastes in a huge log, data dump, diff, source file or document: `block` (pause it once; send it again to go ahead), `warn` (a notice; the paste still goes in) or `off`. |
-| `AGENTARIUM_HOLDUP_MIN_TOKENS` | `10000` | hold-up stays quiet for prompts smaller than this (10,000 tokens is about 40 KB). |
+| `AGENTARIUM_HOLDUP_MIN_TOKENS` | `10000` | hold-up stays quiet for prompts smaller than this (10,000 tokens is about 40 KB; at least 500). |
 | `AGENTARIUM_HOLDUP_BROAD` | as `AGENTARIUM_HOLDUP` | A short prompt that is blatantly too broad ("refactor the whole codebase", "fix all the bugs") with no file, function or error named: `block`, `warn` or `off`. |
 | `AGENTARIUM_CACHEBUSTER` | `warn` | Before an edit to an instruction file, settings, the MCP server list or a skill mid-session: `warn`, `ask` (confirm first), `block` (the agent leaves it as a note) or `off`. |
 | `AGENTARIUM_CACHEBUSTER_MIN_TOKENS` | `10000` | cache-buster stays quiet in sessions with less context than this. |
@@ -125,7 +125,7 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 | `AGENTARIUM_SPRINGCLEAN_MAX` | `1500` | Tokens one instruction file should stay under. |
 | `AGENTARIUM_TASTETEST_TIMEOUT` | `600` | Seconds each taste-test check may run. |
 | `AGENTARIUM_BALLAST` | `warn` | Context carried between tasks: `warn` (a notice), `block` (pause the prompt once; send it again to go ahead) or `off`. |
-| `AGENTARIUM_BALLAST_MIN_TOKENS` | `60000` | ballast stays quiet below this context size, and speaks again at each multiple of it. |
+| `AGENTARIUM_BALLAST_MIN_TOKENS` | `60000` | ballast stays quiet below this context size, and speaks again at each multiple of it (at least 1,000). |
 | `AGENTARIUM_WAFFLE_LONG` | `500` | Reply length, in tokens, above which waffle counts the excess as avoidable. |
 | `AGENTARIUM_PARROT` | `warn` | Repeated instructions: `warn` (a notice once a rule, correction or prompt reaches a few sessions) or `off`. |
 | `AGENTARIUM_PARROT_MIN` | `3` | Different sessions a phrase must appear in before parrot mentions it (2 to 50). |

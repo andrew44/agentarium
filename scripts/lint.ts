@@ -16,7 +16,8 @@
  *               (YAML reads those as a mapping or a comment: write the text as a block, description: >-)
  *   header      every script and module starts with a doc comment saying what it is for
  *   settings    every AGENTARIUM_* name the code reads is declared (scripts/mods.ts, agentarium/core/settings.ts)
- *               and documented in docs/configuration.md
+ *               and documented in docs/configuration.md, and a number read with PolicyEngine.threshold() is
+ *               declared with the bounds that call applies (or `agentarium doctor` passes a value it ignores)
  *   catalogue   the mods validate, and each one's module exports the handlers it subscribes
  *   hooks       the hook files match the catalogue (node scripts/build.ts hooks)
  *   deps        no runtime dependencies in package.json
@@ -26,7 +27,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
-import { OTHER_NAMES, SHARED_SETTINGS, validate } from '../agentarium/core/index.ts'
+import { OTHER_NAMES, SHARED_SETTINGS, validate, type SettingSpec } from '../agentarium/core/index.ts'
 import { isMain } from '../agentarium/util.ts'
 import { hookFiles, ROOT } from './build.ts'
 import { declaredSettings, MODS } from './mods.ts'
@@ -155,6 +156,24 @@ function checkSettings(code: string[], out: Problem[]): void {
   }
   for (const name of known) {
     if (!docs.includes(name)) out.push({ file: join(ROOT, 'docs', 'configuration.md'), line: 1, rule: 'settings', message: `${name} is not documented` })
+  }
+  const specs = new Map<string, SettingSpec>([...declaredSettings(), ...SHARED_SETTINGS].map((s) => [s.env, s]))
+  const range = (b: { min?: number, max?: number }) => `${b.min ?? '-'} to ${b.max ?? '-'}`
+  for (const f of code) {
+    if (!/^(agentarium|scripts)\//.test(relative(ROOT, f).replaceAll('\\', '/'))) continue
+    const text = readFileSync(f, 'utf8')
+    for (const m of text.matchAll(/\bthreshold\(\s*'(AGENTARIUM_[A-Z0-9_]+)'\s*,[^,{]+,\s*\{([^}]*)\}/g)) {
+      const bound = (k: string) => {
+        const b = new RegExp(String.raw`\b${k}:\s*([\d_.]+)`).exec(m[2])
+        return b ? Number(b[1].replaceAll('_', '')) : undefined
+      }
+      const read = { min: bound('min'), max: bound('max') }
+      const declared = specs.get(m[1])?.number
+      if (declared && (declared.min !== read.min || declared.max !== read.max)) {
+        out.push({ file: f, line: text.slice(0, m.index).split('\n').length, rule: 'settings',
+          message: `${m[1]} is declared ${range(declared)} but read with ${range(read)}` })
+      }
+    }
   }
 }
 

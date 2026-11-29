@@ -149,7 +149,8 @@ defineMod({
 
 ### What a mod may use
 
-- **`ctx.setting(env)`** reads one of the mod's declared settings, validated: a typo falls back to the default, and `agentarium doctor` names it.
+- **`ctx.setting(env)`** reads one of the mod's declared settings, validated: a typo falls back to the default, and `agentarium doctor` names it. A number read with `PolicyEngine.threshold()` is declared with the same bounds (`num(env, about, default, min, max)` in `scripts/mods.ts`), or doctor passes a value the helper ignores; `npm run lint` checks.
+- **`input.transcript`** can name a file Claude Code hasn't written yet: it writes the transcript in the background, so a new session's first hooks often come before the file. Check `onDisk(input.transcript)` (`agentarium/engine/transcripts.ts`) before reading it. At PreToolUse the call about to run is often in it already, so don't count it against itself.
 - **`ctx.record(table, fields)`** appends to the mod's event table. Never store prompt text, file contents or command text unless the user opted in.
 - **`ctx.log`** writes errors and warnings to `<db>.err` and, with `AGENTARIUM_DEBUG=1`, everything to stderr. Never write to stdout: Claude Code reads a prompt hook's stdout as context.
 - **`ctx.use(id)`** returns another mod's `api` export, if this mod lists it in `dependsOn`. haggle prices tasks with sommelier's scorer this way, and only loads it when a prompt needs a quote.

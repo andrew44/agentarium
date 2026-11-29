@@ -519,6 +519,15 @@ describe('crystalball', () => {
     assert.match(crystalball.markdown(r), /4,200 tasks a month/)
   })
 
+  test('sizes written short: 1.5k is 1,500 and 2.5m is 2,500,000', async () => {
+    const { numArg } = await import('../scripts/common.ts')
+    const n = (v: string) => numArg(['--input', v], '--input', -1)
+    assert.deepEqual(['50k', '1.5k', '2.5M', '2m', '1,000', '£3.50', '12%', 'lots'].map(n), [50_000, 1500, 2_500_000, 2_000_000, 1000, 3.5, 12, -1])
+    const a = crystalball.simulate(['--devs', '1', '--tasks', '1', '--input', '1.5k', '--output', '500'], CostEngine.offerings(), '/nonexistent.db')
+    const b = crystalball.simulate(['--devs', '1', '--tasks', '1', '--input', '1500', '--output', '500'], CostEngine.offerings(), '/nonexistent.db')
+    assert.deepEqual(a.offerings, b.offerings)
+  })
+
   test('from history', (c) => {
     const t = useTemp(c)
     seed(t)
