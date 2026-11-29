@@ -1339,6 +1339,16 @@ function demo(args: string[]): number {
     lines.push(render({ model: 'Sonnet 5.5', total, cost: usd * rate, symbol, estimated: false, pct, ttl: 300, remaining: rem }, style, cfg))
   }
   lines.push(render({ model: 'gpt-5', total: 0, cost: 0, symbol, estimated: true, pct: 0, ttl: 300, remaining: null }, style, cfg))
+  // and with the forecast row under it, as a busy session shows it: warm, then the cache gone cold
+  const r = (v: number) => v * rate
+  const busy: Info = { model: 'Opus 5.5', total: 3_400_000, cost: r(2.41), symbol, estimated: false, pct: 81, ttl: 300, remaining: 95 }
+  const warm: Outlook = { step: r(0.06), forecast: r(0.58), steps: 10, at_risk: r(0.71), cold: false, saved: r(0.86),
+    budget: { kind: 'daily', limit: r(5), spent: r(3.8), left: r(1.2), steps_left: 24 },
+    tip: { action: '/compact', saves: r(0.31), why: 'the context is 81% full: re-read at every step', kind: 'compact' } }
+  lines.push('', render(busy, style, cfg), renderOutlook(warm, busy, style))
+  const cold: Info = { ...busy, remaining: 0 }
+  lines.push('', render(cold, style, cfg), renderOutlook({ ...warm, cold: true,
+    tip: { action: '/clear', saves: r(0.64), why: 'a fresh start from the doggybag costs less than re-reading', kind: 'clear' } }, cold, style))
   process.stdout.write(lines.join('\n') + '\n')
   return 0
 }

@@ -24,6 +24,7 @@ function setup(c: Parameters<typeof useTemp>[0], { plugin = true } = {}) {
   try {
     db.exec('ALTER TABLE doggybag_events RENAME TO handoff_events')
     db.exec('ALTER TABLE sommelier_events RENAME TO pennywise_events')
+    db.exec('DROP TABLE IF EXISTS controller_events')       // the demo's step times: tokenomics kept its own, without an event column
     db.exec('CREATE TABLE IF NOT EXISTS controller_events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, session_id TEXT, run TEXT, source TEXT, step TEXT, ms REAL)')
     db.run("INSERT INTO controller_events(ts,session_id,run,source,step,ms) VALUES('2026-11-01T10:00:00+0000','s','r','claude-code','spendlens',40)")
     db.run("INSERT INTO controller_events(ts,session_id,run,source,step,ms) VALUES('2026-11-01T10:00:00+0000','s','r','claude-code','pennywise',90)")
