@@ -1,5 +1,7 @@
 /** Platform capabilities, billing separation, session ids and graceful degradation. */
 import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, mock, test } from 'node:test'
 
 import { assistant, useTemp, user, withEnv, writeTranscript } from './helpers.ts'
@@ -7,6 +9,9 @@ import { assistant, useTemp, user, withEnv, writeTranscript } from './helpers.ts
 import { DEFAULT_LLM_URL, llmUsable, loadSettings, settings } from '../agentarium/config.ts'
 import * as llm from '../agentarium/engine/llm.ts'
 import * as session from '../agentarium/engine/session.ts'
+import * as store from '../agentarium/engine/store.ts'
+import { linesWithoutToolResults } from '../agentarium/engine/transcripts.ts'
+import * as TelemetryEngine from '../agentarium/services/telemetry.ts'
 import { ALL_CAPABILITIES, BILLING_ANTHROPIC_TOKENS, BILLING_COPILOT_PREMIUM_REQUESTS, Capability } from '../agentarium/platform/capabilities.ts'
 import * as registry from '../agentarium/platform/registry.ts'
 
@@ -193,4 +198,62 @@ describe('LLM step', () => {
       assert.equal(loadSettings().llmTimeout, want, raw)
     }
   }))
+})
+
+describe("till's cost per prompt and per turn end", () => {
+  test("a prompt's record and its telemetry event are one commit", (c) => {
+    const t = useTemp(c)
+    const s = settings({ dbPath: t.db })
+    const a = getAdapter('claude-code')
+    const both = (fail: boolean) => {
+      const db = store.connect(t.db)
+      try {
+        db.transaction(() => {
+          session.recordPrompt(a, { session_id: 'one', prompt: 'write a test' }, s, db)
+          TelemetryEngine.ingest(a, { session_id: 'one', hook_event_name: 'UserPromptSubmit', prompt: 'write a test' }, 'prompt', t.db, db)
+          if (fail) throw new Error('disk full')
+        })
+      } catch {
+        // rolled back
+      } finally {
+        db.close()
+      }
+    }
+    both(true)
+    assert.equal(t.session('one'), null, 'nothing is half written')
+    assert.equal(t.rows("SELECT name FROM sqlite_master WHERE name='telemetry_events'").length, 0, 'not even its table')
+    both(false)
+    assert.equal(t.session('one')!.prompt_count, 1)
+    assert.equal(t.rows("SELECT COUNT(*) AS n FROM telemetry_events WHERE session_id='one'")[0].n, 1)
+  })
+
+  test('a transcript is read without its tool results', (c) => {
+    const t = useTemp(c)
+    const result = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: 'big output' }] } }
+    const path = writeTranscript(t.home, 'r', [user('first'), result, assistant('m1'), user('a "type":"tool_result" question')])
+    const lines = [...linesWithoutToolResults(path)].filter(Boolean).map((l) => JSON.parse(l).type)
+    assert.deepEqual(lines, ['user', 'assistant', 'user'])
+  })
+
+  test('skills: the listing first, then the installed plugins; never the marketplace clones', async (c) => {
+    const t = useTemp(c)
+    const skill = (dir: string, desc: string) => {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'SKILL.md'), `---\ndescription: ${desc}\n---\nbody`)
+    }
+    skill(t.mkdir('.claude', 'plugins', 'cache', 'mkt', 'kit', '1.0.0', 'skills', 'lint'), 'Lints the code before a commit')
+    skill(t.mkdir('.claude', 'plugins', 'cache', 'mkt', 'kit', '1.0.0', 'skills', 'review'), 'An older description on disk')
+    skill(t.mkdir('.claude', 'plugins', 'marketplaces', 'mkt', 'plugins', 'kit', 'skills', 'fmt'), 'Formats files, not installed')
+    const call = (s: string) => ({ type: 'assistant', message: { id: s, content: [{ type: 'tool_use', name: 'Skill', input: { skill: s } }] } })
+    const read = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r', content: '- kit:lint: a line from a skill file the agent read' }] } }
+    const path = writeTranscript(t.home, 's', [
+      { type: 'system', content: 'Skills:\n- kit:review: Reviews the pull request for the team' },
+      user('tidy up and review'), read, call('kit:lint'), call('kit:fmt'), call('kit:review')])
+    const ev = await withEnv({ HOME: t.home }, () => getAdapter('claude-code').sessionEvidence({ session_id: 's', transcript_path: path, cwd: t.home }))
+    assert.deepEqual(ev!.skills.map((s) => [s.name, s.description]), [
+      ['kit:lint', 'Lints the code before a commit'],                   // a tool result's text is not a listing
+      ['kit:fmt', null],
+      ['kit:review', 'Reviews the pull request for the team'],          // the listing wins over the file
+    ])
+  })
 })

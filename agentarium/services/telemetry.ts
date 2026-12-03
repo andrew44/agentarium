@@ -168,12 +168,14 @@ export function enabled(): boolean {
   return (process.env.AGENTARIUM_TELEMETRY ?? '').trim().toLowerCase() !== 'off'
 }
 
-/** Hook entry point: normalise and store one lifecycle event. Never throws. */
-export function ingest(adapter: PlatformAdapter, payload: Obj, mode: string, dbPath: string): TelemetryEvent | null {
+/** Hook entry point: normalise and store one lifecycle event, through `open` when the caller has dbPath open
+ *  already (inside its transaction, if one is running). Never throws. */
+export function ingest(adapter: PlatformAdapter, payload: Obj, mode: string, dbPath: string, open?: Db): TelemetryEvent | null {
   if (!enabled()) return null
   try {
     const ev = normalise(adapter, payload, mode)
-    withDb(dbPath, (db) => collect(db, [ev]))
+    if (open) collect(open, [ev])
+    else withDb(dbPath, (db) => collect(db, [ev]))
     return ev
   } catch (e) {
     logErr(dbPath, `telemetry\n${errText(e)}`)

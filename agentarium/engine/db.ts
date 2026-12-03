@@ -58,8 +58,28 @@ export class Db {
     return this.raw.prepare(sql).all(...bind(params)) as Row[]
   }
 
-  /** Run `fn` as one transaction: one disk sync for all its writes instead of one per statement. */
+  private depth = 0
+
+  /** Run `fn` as one transaction: one disk sync for all its writes instead of one per statement. Inside
+   *  another transaction it joins that one, so callers can put several writers' records in one commit. */
   transaction<T>(fn: () => T): T {
+    if (this.depth) {
+      this.depth++
+      try {
+        return fn()
+      } finally {
+        this.depth--
+      }
+    }
+    this.depth = 1
+    try {
+      return this.commit(fn)
+    } finally {
+      this.depth = 0
+    }
+  }
+
+  private commit<T>(fn: () => T): T {
     this.raw.exec('BEGIN')
     try {
       const out = fn()
