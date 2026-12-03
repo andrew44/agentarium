@@ -54,6 +54,7 @@ import { defaultDbPath } from '../agentarium/config.ts'
 import { native, type HookHandler, type HookInput } from '../agentarium/core/index.ts'
 import { withDb, type Db } from '../agentarium/engine/db.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
+import { linesWithoutToolResults } from '../agentarium/engine/transcripts.ts'
 import { anonSessionId, errText, fmt, int, isMain, isObj, logErr, now, parseTs, readStdin, sha1, type Obj } from '../agentarium/util.ts'
 import { currency, formatMoney, loadCfg, usageCostUsd } from './statusline.ts'
 import { hook } from './mods.ts'
@@ -242,23 +243,6 @@ function msgText(msg: Obj): string {
   return ''
 }
 
-const TOOL_RESULT = Buffer.from('"type":"tool_result"')
-const USER = Buffer.from('"type":"user"')
-
-/** The transcript's lines a note can use, decoded. Tool results are most of a long transcript and hold
- *  nothing a note uses, so they are skipped before they are decoded or parsed. A quote inside a string is
- *  escaped, so no prompt or reply can look like these keys. */
-function* noteLines(path: string): Generator<string> {
-  const buf = readFileSync(path)
-  for (let s = 0; s < buf.length;) {
-    let e = buf.indexOf(10, s)
-    if (e < 0) e = buf.length
-    const line = buf.subarray(s, e)
-    if (line.indexOf(TOOL_RESULT) < 0 || line.indexOf(USER) < 0) yield buf.toString('utf8', s, e)
-    s = e + 1
-  }
-}
-
 export type Digest = { prompts: string[], reply: string, files: string[], cmds: string[], todos: [string, string][],
   model: string | null, ctx: number, first_ts: number | null }
 
@@ -268,7 +252,7 @@ export function digest(path: string): Digest {
   const tasks = new Map<string, [string, string]>()
   let taskN = 0
   const seenFiles = new Map<string, string>()
-  for (const line of noteLines(path)) {
+  for (const line of linesWithoutToolResults(path)) {         // a note uses nothing in a tool result
     let ev: Obj
     try {
       ev = JSON.parse(line)
