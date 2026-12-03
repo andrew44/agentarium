@@ -518,7 +518,7 @@ function hooks(d){
     return `<div class="hk"><div class="top"><span class="ev">${EVENT_NAMES[g.event]||esc(g.event)}</span><span class="pf">${PLATFORM_NAMES[g.source]||esc(g.source)}</span></div>
       <div class="ms">${g.ms < 10 ? g.ms.toFixed(1) : Math.round(g.ms)}<small>ms · p90 ${Math.round(g.p90)}</small></div>
       <div class="stack" role="img" aria-label="${esc(g.steps.map(s=>`${s.step} ${s.ms} ms`).join(", "))}">${g.steps.map((s,i)=>`<div style="flex:${s.ms/sum};background:${col(i)}" title="${esc(s.step)}: ${s.ms} ms"></div>`).join("")}</div>
-      <ul>${g.steps.slice(0,5).map((s,i)=>`<li class="${s.slow?"slow":""}"><span><i style="background:${col(i)}"></i>${esc(STEP_NAMES[s.step]||s.step)}</span><span>${s.ms} ms${s.slow?" · slow":""}</span></li>`).join("")}${g.steps.length>5?`<li><span style="color:var(--muted)">and ${g.steps.length-5} more</span></li>`:""}</ul></div>`;
+      <ul>${g.steps.slice(0,5).map((s,i)=>`<li class="${s.slow||s.timed_out?"slow":""}"><span><i style="background:${col(i)}"></i>${esc(STEP_NAMES[s.step]||s.step)}</span><span>${s.ms} ms${s.slow?" · slow":""}${s.timed_out?` · timed out ${s.timed_out}×`:""}</span></li>`).join("")}${g.steps.length>5?`<li><span style="color:var(--muted)">and ${g.steps.length-5} more</span></li>`:""}</ul></div>`;
   }).join("");
 }
 

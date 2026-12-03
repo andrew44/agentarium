@@ -355,6 +355,8 @@ The first helper to pause the prompt decides alone, and nothing after it runs. O
 
 `controller.ts latency --json` gives the figures. `AGENTARIUM_CONTROLLER_TIMING=off` stops recording them.
 
+**Time limits.** One slow helper can't hold up the rest. Each step has a limit: 3 seconds on a tool call, tool result or notification, 5 on a prompt or subagent end, 10 at session start or compaction and 20 at turn end or session end (room for till's label call). A helper still waiting at its limit, on the network for example, is left behind: its decisions are dropped, the next helper runs, and the controller exits once it has answered. A helper that never waits can't be stopped part way, so it finishes and is logged as over its limit. Once the platform's own hook timeout is 2 seconds away, the helpers not yet started are skipped, so the decisions already made still arrive: a hook the platform kills loses all of them, a guard's deny included. `doctor` adds `! timed out 3 of 200` to a helper that hit its limit. `AGENTARIUM_CONTROLLER_STEP_MS` sets one limit for every step (`0` for none); a mod can declare its own with `limitMs` in the catalogue.
+
 ---
 
 ## diet

@@ -72,6 +72,7 @@ export function validate(mods: readonly ModDefinition[]): string[] {
         for (const p of h.platforms) if (!(PLATFORMS as readonly string[]).includes(p)) problems.push(`${m.id}: ${p} is not a platform`)
         if (!h.platforms.length) problems.push(`${m.id} ${h.run}: runs on no platform`)
       }
+      if (h.limitMs !== undefined && !(h.limitMs > 0)) problems.push(`${m.id} ${h.run}: limitMs must be more than 0`)
     }
   }
   const cycle = findCycle(mods)
