@@ -51,7 +51,7 @@ If tokens, the prompt cache or why context costs money are new to you, read [How
 | Know why the prompt cache keeps going cold, and what each time cost | [cold-snap](#cold-snap) | Skill + Tool |
 | Stop telling the AI the same thing every session | [parrot](#parrot) | Hook (plus a skill to find every repeat) |
 | Learn why a prompt cost what it did, and what to do next time | [fishingrod](#fishingrod) | Built into the notices (plus a tool) |
-| Know whether pay-as-you-go, Pro or Max suits how much I use | [all-you-can-eat](#all-you-can-eat) | Skill + Tool |
+| Know whether pay-as-you-go, Pro or Max suits how much I use, or what spend cap to set on Enterprise | [all-you-can-eat](#all-you-can-eat) | Skill + Tool |
 | Hear before an edit to CLAUDE.md, settings or a skill makes the cache start again | [cache-buster](#cache-buster) | Hook (plus a skill to check a session) |
 | Stop subagents doing the same job twice, or being sent for one lookup | [too-many-cooks](#too-many-cooks) | Hook (plus a skill for what subagents cost) |
 | Know, while I'm away, how long the cache stays warm | [kettle](#kettle) | Hook |
@@ -255,11 +255,11 @@ Skills are instructions the assistant follows when you ask. They only run when y
 
 ### all-you-can-eat
 
-**What it does.** Answers *"am I on the right plan?"*: your typical month of Claude Code work priced at API rates, set against pay-as-you-go, Pro, Max 5x and Max 20x, with your heaviest 5 hours and week (where usage limits bite).
+**What it does.** Answers *"am I on the right plan?"*: your typical month of Claude Code work priced at API rates, set against pay-as-you-go, Pro, Max 5x and Max 20x, with your heaviest 5 hours and week (where usage limits bite). On Enterprise or pay-as-you-go it also suggests a monthly spend cap in $, £ or €.
 
-**Reach for it when:** you're choosing a plan, wondering whether Max is worth it, or reviewing a subscription you rarely use.
+**Reach for it when:** you're choosing a plan, wondering whether Max is worth it, reviewing a subscription you rarely use, or asking your admin for a spend limit.
 
-**How:** *"should I get Max?"*. Tool: `agentarium all-you-can-eat --plan pro`. Details: [all-you-can-eat](reference.md#all-you-can-eat).
+**How:** *"should I get Max?"*, *"what spend cap should I ask for?"*. Tool: `agentarium all-you-can-eat --plan pro`, `--plan enterprise`. Details: [all-you-can-eat](reference.md#all-you-can-eat).
 
 ### ballast (skill)
 

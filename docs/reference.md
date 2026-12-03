@@ -990,17 +990,28 @@ agentarium fishingrod cold-cache       # one in full (--json for the fields)
 
 ## all-you-can-eat
 
-The same Claude Code work can be paid for per token or by subscription. till prices every session at API rates whichever you use, so your ledger already holds the pay-as-you-go price of your real work. **all-you-can-eat** (`scripts/allyoucaneat.ts`) sets it against each plan in `data/plans.json` (pay-as-you-go, Pro, Max 5x, Max 20x):
+The same Claude Code work can be paid for per token or by subscription. till prices every session at API rates whichever you use, so your ledger already holds the pay-as-you-go price of your real work. **all-you-can-eat** (`scripts/allyoucaneat.ts`) sets it against each plan in `data/plans.json` (pay-as-you-go, Pro, Max 5x, Max 20x, Enterprise):
 
 - **A typical month**: the average of your full months in the ledger (default the last 3, `--months N`), or this month projected to its end once 7 days are in.
 - **On pay-as-you-go** (`--plan api`, or no plan): which subscriptions cost less than your typical month, and the most you'd save.
 - **On a subscription** (`--plan pro|max5|max20`, or `AGENTARIUM_PLAN`): how many times over it paid for itself, or, if you used less than you pay for, what a lower plan or pay-as-you-go would have cost.
 - **Bursts**: your heaviest 5 hours and heaviest week of API-priced work, the shape that runs into a subscription's usage limits.
+- **A monthly spend cap** on Enterprise (`--plan enterprise`) or pay-as-you-go (`--plan api`), where usage is billed at API prices under a limit you or your admin set: your busiest month (or this one, if it is on course for more) plus 25% (`--headroom N`), rounded up to two significant figures in your currency. It leaves room for a heavy month and still stops a runaway one. On Enterprise the subscriptions aren't your choice, so the cap is the whole answer. till only sees Claude Code on this machine: add what the account spends elsewhere.
 
 ```bash
 agentarium all-you-can-eat --plan pro
 agentarium all-you-can-eat --plan api --months 6 --json
+agentarium all-you-can-eat --plan enterprise --currency EUR
 ```
+
+```text
+**A monthly spend cap: €280.**
+
+- On Claude Enterprise your work is billed at API prices: about €125 a month (average of 3 full months).
+- A monthly spend cap of €280 fits your use: your busiest month came to €219 at API prices, and 25% on top covers a heavy month while still stopping a runaway one (a loop, an agent left running). Your heaviest week was €51.
+```
+
+`spend_cap` in the `--json` output has the amount, its currency and the figures behind it. Claude Enterprise ships with a seat price of 0: set yours in `~/.agentarium/plans.json` (`{"plans": [{"id": "enterprise", "usd_per_month": 60}]}`) and a month's cost includes it. A Team plan billed the same way can be added with `"kind": "enterprise"`.
 
 Subscriptions have usage limits that reset every few hours and weekly, so a plan priced below your spend is a candidate, not a promise. Prices are list prices as last known: check claude.com/pricing, and add or override plans by id (a team seat, a negotiated price, `"disabled": true` to drop one) in `~/.agentarium/plans.json`. Claude Code only: Copilot bills premium requests.
 

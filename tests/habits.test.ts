@@ -237,9 +237,57 @@ describe('allyoucaneat: plan fit', () => {
     assert.equal(r.typical_usd, 30)                                  // $10 in 10 days, 30-day month
     assert.match(r.basis, /projected/)
     const ps = allyoucaneat.plans({ plans: [{ id: 'pro', usd_per_month: 17 }, { id: 'max20', disabled: true }, { id: 'team', name: 'Team', usd_per_month: 30 }] })
-    assert.deepEqual(ps.map((p) => [p.id, p.usd_per_month]), [['api', 0], ['pro', 17], ['team', 30], ['max5', 100]])
+    assert.deepEqual(ps.map((p) => [p.id, p.usd_per_month]), [['api', 0], ['enterprise', 0], ['pro', 17], ['team', 30], ['max5', 100]])
     const out = runScript('allyoucaneat.ts', ['--plan', 'nope'], { env: e.env() })
     assert.equal(out.status, 0)
     assert.match(out.stdout, /Unknown plan "nope"/)
+  })
+
+  test('a spend cap is rounded up to a figure worth typing into a limit', () => {
+    assert.deepEqual([245, 250, 1234, 87.2, 3.2, 0, -5].map(allyoucaneat.roundUp), [250, 250, 1300, 88, 4, 0, 0])
+  })
+
+  test('Enterprise: the monthly spend cap to ask for, in the display currency, and no subscriptions', async (ctx) => {
+    const e = useTemp(ctx)
+    seed(e.db, [...month('2026-09', 6), ...month('2026-10', 8.5)])     // $180, then $255: the busiest month
+    const run = (args: string[], currency = 'USD') => withEnv({ AGENTARIUM_CURRENCY: currency, AGENTARIUM_USD_GBP: '0.76', AGENTARIUM_USD_EUR: '0.86' },
+      () => allyoucaneat.build(args, e.db, '2026-11-03'))
+    const r = await run(['--plan', 'enterprise'])
+    assert.equal(r.verdict, 'spend_cap')
+    assert.deepEqual(r.spend_cap, { amount: 320, currency: 'USD', symbol: '$', usd: 320, busiest_month_usd: 255, headroom_pct: 25 })
+    assert.match(r.advice[1], /spend cap of \$320 .*busiest month came to \$255/)
+    assert.match(r.advice[2], /admin.*only sees Claude Code on this machine/)
+    assert.ok(!r.advice.some((a: string) => /Max|Pro/.test(a)), 'no subscriptions on Enterprise')
+    const md = allyoucaneat.markdown(r)
+    assert.match(md, /\*\*A monthly spend cap: \$320\.\*\*/)
+    assert.doesNotMatch(md, /\| Plan \|/)
+    assert.equal((await run(['--plan', 'enterprise'], 'GBP')).spend_cap.amount, 250)  // $255 is £193.80; +25% is £242.25
+    assert.equal((await run(['--plan', 'enterprise'], 'EUR')).spend_cap.amount, 280)  // €219.30 +25% is €274.13
+    assert.equal((await run(['--plan', 'enterprise', '--headroom', '0'])).spend_cap.amount, 260)
+  })
+
+  test("the cap also covers a month on course for more, and a seat price counts in Enterprise's month", async (ctx) => {
+    const e = useTemp(ctx)
+    seed(e.db, [...month('2026-10', 5), ...Array.from({ length: 10 }, (_, i) => [`2026-11-${String(i + 1).padStart(2, '0')}`, 20] as [string, number])])
+    const r = await withEnv({ AGENTARIUM_CURRENCY: 'USD', AGENTARIUM_HOME: e.home }, () => {
+      writeFileSync(join(e.home, 'plans.json'), JSON.stringify({ plans: [{ id: 'enterprise', usd_per_month: 60 }] }))
+      return allyoucaneat.build(['--plan', 'enterprise'], e.db, '2026-11-10')
+    })
+    assert.equal(r.spend_cap.busiest_month_usd, 600, 'November is on course for $600, past October\'s $150')
+    assert.equal(r.spend_cap.amount, 750)
+    assert.equal(r.options.find((o: any) => o.id === 'enterprise').monthly_usd, 150 + 60)
+    assert.match(r.advice[0], /\$210 with the seat/)
+  })
+
+  test('pay-as-you-go gets the cap too; with no plan named, only the question', async (ctx) => {
+    const e = useTemp(ctx)
+    seed(e.db, month('2026-10', 10))
+    const api = await withEnv({ AGENTARIUM_CURRENCY: 'USD' }, () => allyoucaneat.build(['--plan', 'api'], e.db, '2026-11-03'))
+    assert.equal(api.verdict, 'consider_subscription')
+    assert.match(api.advice.at(-1), /Claude Console/)
+    assert.ok(!api.options.some((o: any) => o.id === 'enterprise'), 'Enterprise is only listed for its own users')
+    const none = await withEnv({ AGENTARIUM_CURRENCY: 'USD' }, () => allyoucaneat.build([], e.db, '2026-11-03'))
+    assert.ok(!none.advice.some((a: string) => /spend cap of/.test(a)))
+    assert.match(none.advice.at(-1), /enterprise/)
   })
 })
