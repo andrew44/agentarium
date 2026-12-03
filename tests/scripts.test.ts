@@ -10,6 +10,7 @@ import { describe, test } from 'node:test'
 
 import { assistant, fakeClaude, ROOT, runScript, SCRIPTS, USAGE, useTemp, user, withEnv, writeTranscript, type Env, type TempEnv } from './helpers.ts'
 
+import { bundle } from '../scripts/bundle.ts'
 import * as dashboard from '../scripts/dashboard.ts'
 import * as doggybag from '../scripts/doggybag.ts'
 import * as sommelier from '../scripts/sommelier.ts'
@@ -328,6 +329,79 @@ describe('statusline', () => {
   })
 })
 
+describe('bundle: one file from a script and the modules it imports', () => {
+  const files = (dir: string, all: Record<string, string>) => {
+    for (const [name, text] of Object.entries(all)) {
+      mkdirSync(join(dir, name, '..'), { recursive: true })
+      writeFileSync(join(dir, name), text)
+    }
+  }
+
+  test('inlines each local module once, in order, in a scope of its own, and the result runs anywhere', (c) => {
+    const t = useTemp(c)
+    const src = join(t.home, 'src')
+    files(src, {
+      'main.ts': [
+        "#!/usr/bin/env node",
+        "/** The entry. */",
+        "import { basename } from 'node:path'",
+        "import { twice, label as name, type Shape } from './lib/a.ts'",
+        "import * as b from './lib/b.ts'",
+        "import type { Never } from './lib/types.ts'",
+        "const s: Shape = { n: twice(b.base) }",
+        "console.log(name, s.n, b.dollars(), basename('/x/y.ts'))",
+      ].join('\n') + '\n',
+      'lib/a.ts': [
+        "import { join } from 'node:path'",
+        "import { base } from './b.ts'",
+        "export type Shape = { n: number }",
+        "const pad = 'a'                       // the same name as b's: each module has its own scope",
+        "export function twice(x: number): number { return x * 2 + base - base }",
+        "const label = join(pad, 'b')",
+        "export { label }",
+      ].join('\n') + '\n',
+      'lib/b.ts': [
+        "const pad = 'b'",
+        "export const base = 21",
+        "export const dollars = () => '$&' + `${pad}$1`",
+      ].join('\n') + '\n',
+      'lib/types.ts': "export default {}\n",            // type-only: never read for code, so its default export is no trouble
+    })
+    const out = bundle(join(src, 'main.ts'))
+    assert.ok(out.startsWith('#!/usr/bin/env node\n// Built from'))
+    assert.equal(out.match(/^const __\S+ = \(\(\) => \{$/gm)?.length, 2, 'a.ts and b.ts, b.ts once')
+    assert.ok(out.indexOf('lib/b.ts') < out.indexOf('lib/a.ts'), 'a dependency comes first')
+    assert.ok(!out.includes('lib/types.ts'))
+    const away = join(t.home, 'elsewhere')
+    mkdirSync(away)
+    writeFileSync(join(away, 'built.mts'), out)
+    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', join(away, 'built.mts')], { encoding: 'utf8' })
+    assert.equal(r.stderr, '')
+    assert.equal(r.stdout, `${join('a', 'b')} 42 $&b$1 y.ts\n`)
+    assert.equal(bundle(join(away, 'built.mts')), out, 'building a built file changes nothing')
+  })
+
+  test("refuses what it can't inline, naming the file and line", (c) => {
+    const t = useTemp(c)
+    for (const [body, why] of [['export default 1', /m\.ts:2: can't inline `export default`/],
+      ["export { x } from './y.ts'", /can't inline `export \.\.\. from`/],
+      ['export let n = 1', /m\.ts:2: can't inline `export let`/],
+      ['export const { a } = { a: 1 }', /m\.ts:2: can't inline a destructured export/]] as [string, RegExp][]) {
+      files(t.home, { 'e.ts': "import { n } from './m.ts'\nconsole.log(n)\n", 'm.ts': `// m\n${body}\n`, 'y.ts': 'export const x = 1\n' })
+      assert.throws(() => bundle(join(t.home, 'e.ts')), why, body)
+    }
+  })
+
+  test('the status line builds, and its build has the engine inside', () => {
+    const out = bundle(join(SCRIPTS, 'statusline.ts'))
+    for (const m of ['agentarium/engine/currency.ts', 'agentarium/engine/pricing.ts', 'agentarium/engine/allowance.ts', 'agentarium/profile.ts']) {
+      assert.ok(out.includes(`// ---- ${m}\n`), m)
+    }
+    assert.ok(!out.includes('// ---- scripts/bundle.ts'), 'the bundler stays out of what it builds')
+    assert.equal(statusline.built(), out)
+  })
+})
+
 describe('status line install', () => {
   // --sync is the plugin's SessionStart hook: it offers, auto-installs and refreshes the CLI
   // status line.
@@ -400,7 +474,12 @@ describe('status line install', () => {
     assert.ok(cmd().includes(copy))
     writeFileSync(copy, '// stale\n')
     assert.equal(run(['--sync']), '')
-    assert.ok(readFileSync(copy).equals(readFileSync(join(SCRIPTS, 'statusline.ts'))))
+    const installed = readFileSync(copy, 'utf8')
+    assert.equal(installed, bundle(join(SCRIPTS, 'statusline.ts')), 'built from the source and the engine')
+    assert.doesNotMatch(installed, /^import [^\n]*from '\.{1,2}\//m, 'nothing left to import from the plugin')
+    const before = statSync(copy).mtimeMs
+    assert.equal(run(['--sync']), '')
+    assert.equal(statSync(copy).mtimeMs, before, 'an up-to-date copy is left as it is')
     assert.ok(existsSync(join(copy, '..', 'model-prices.json')))
     assert.ok(run(['--status']).includes('claude status line: installed'))
     assert.ok(run(['--status']).includes('claude band row (desktop app, VS Code): on'))

@@ -3,7 +3,10 @@
  *
  * Every adapter produces these objects; the engine only ever reads these, never raw
  * platform payloads. Usage is null when the platform does not report it (never zero-filled).
+ * apiUsage() is the one reading of the Claude API's own usage object, for the Claude Code adapter,
+ * trace.ts and the status line.
  */
+import { int, isObj, type Obj } from '../util.ts'
 
 // Billing models. Kept distinct on purpose: Anthropic bills tokens, Copilot bills premium
 // requests. The engine never converts one into the other or invents a money value.
@@ -59,6 +62,14 @@ export type TokenUsage = {
 export function tokenUsage(u: Partial<TokenUsage> = {}): TokenUsage {
   return { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0,
     cacheCreation1hTokens: 0, fast: false, ...u }
+}
+
+/** A Claude API `usage` object (a transcript message's) as TokenUsage. */
+export function apiUsage(u: Obj): TokenUsage {
+  const cc = isObj(u.cache_creation) ? u.cache_creation : {}
+  return tokenUsage({ inputTokens: int(u.input_tokens), outputTokens: int(u.output_tokens),
+    cacheCreationTokens: int(u.cache_creation_input_tokens), cacheReadTokens: int(u.cache_read_input_tokens),
+    cacheCreation1hTokens: int(cc.ephemeral_1h_input_tokens), fast: u.speed === 'fast' })
 }
 
 export function addUsage(into: TokenUsage, other: TokenUsage): void {

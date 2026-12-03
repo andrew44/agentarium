@@ -209,12 +209,12 @@ export const MODS: readonly ModDefinition[] = [
     load: () => import('./kettle.ts'),
   }),
   defineMod({
-    id: 'statusline', name: 'status line', summary: "the status line, and the band's numbers (a single self-contained file)",
+    id: 'statusline', name: 'status line', summary: "the status line, and the band's numbers",
     settings: [{ env: 'AGENTARIUM_STATUSLINE', about: 'auto, ask or off', default: 'auto', values: ['auto', 'ask', 'off'] },
       onOff('AGENTARIUM_BAND', 'the band and pane in the apps')],
     switch: null,
     hooks: [
-      // statusline.ts must stay one file (--install copies it alone), so it runs in its own process
+      // statusline.ts has no mod handlers: its --message and --sync modes run in a process of their own
       { event: 'turn_end', run: 'message', platforms: CLAUDE, order: 30, process: '--message' },
       { event: 'session_start', run: 'sync', platforms: CLAUDE, order: 20, process: '--sync' },
     ],

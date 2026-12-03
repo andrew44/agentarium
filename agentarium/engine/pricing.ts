@@ -25,9 +25,10 @@ export function cfg(): Obj {
 }
 
 // Per-model prices come from data/model-prices.json (refreshed weekly from Claude's pricing page
-// by .github/workflows/update-prices.yml). The lookup below mirrors scripts/statusline.ts, which
-// must stay a single file and so has its own copy; tests/features.test.ts checks they agree.
+// by .github/workflows/update-prices.yml). The status line is installed as one file with this module
+// inside it (scripts/bundle.ts), and its price list beside it, so the lookup tries there first.
 export const MODEL_PRICES_FILE = join(import.meta.dirname, '..', '..', 'data', 'model-prices.json')
+const PRICE_FILES = [join(import.meta.dirname, 'model-prices.json'), MODEL_PRICES_FILE]
 export const FAST_MULTIPLIER = 2.0             // usage.speed == "fast": fast mode bills 2x the standard rates
 const CACHE_WRITE_5M = 1.25                     // x input, when a model has no listed rate
 const CACHE_WRITE_1H = 2.0
@@ -49,11 +50,15 @@ export type Rates = {
 
 export function modelPrices(): Obj {
   if (priceCache === null) {
-    try {
-      const data = JSON.parse(readFileSync(MODEL_PRICES_FILE, 'utf8'))
-      priceCache = isObj(data?.models) ? data.models : {}
-    } catch {
-      priceCache = {}
+    priceCache = {}
+    for (const file of PRICE_FILES) {
+      try {
+        const data = JSON.parse(readFileSync(file, 'utf8'))
+        priceCache = isObj(data?.models) ? data.models : {}
+        break
+      } catch {
+        // not there: the next place
+      }
     }
   }
   return priceCache!
@@ -129,7 +134,7 @@ export function ratesFor(model: string | null | undefined, config?: Obj | null):
   return flat(pin, pout)
 }
 
-/** Cost in USD of one request's usage (same rules as scripts/statusline.ts usageCostUsd). */
+/** Cost in USD of one request's usage: the model's rates, its long-prompt tier, and fast mode at 2x. */
 export function usageCostUsd(u: TokenUsage, model: string | null | undefined, config?: Obj | null): number {
   let r: Rates = ratesFor(model, config)
   const w1h = Math.min(u.cacheCreation1hTokens, u.cacheCreationTokens)

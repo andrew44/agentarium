@@ -52,7 +52,7 @@ agentarium was already TypeScript, with a shared engine and an adapter per platf
 | colander | tool result (shell) | `strain`, returning a `replace` decision; needs output interception |
 | kettle | notification | `notify`, returning a terminal notification |
 | bang-for-buck, sherlock, waistline | turn end, session end, session start | `record`, `log`, `nudge` |
-| status line | turn end, session start | still its own process (`--message`, `--sync`): it must stay one self-contained file |
+| status line | turn end, session start | still its own process (`--message`, `--sync`): it has no mod handlers |
 
 Every script still runs its own hook on its own (`diet.ts claude-code`, `till.ts finalize copilot`), now through the same runtime, so hook commands copied into your own settings keep working.
 
@@ -64,7 +64,7 @@ Every script still runs its own hook on its own (`diet.ts claude-code`, `till.ts
 | `install.ps1`, the Windows hook commands | PowerShell | The same two jobs on Windows. The hook commands are generated now. |
 | `scripts/launch.mjs` | JavaScript | It is what loads the TypeScript cheaply, so it can't be TypeScript. |
 | `vscode/extension.js` | JavaScript | VS Code loads it with its own Electron build of Node.js, which can't be counted on to strip types. It only draws. |
-| `scripts/statusline.ts` | TypeScript, one file | `--install` copies it on its own, so it imports nothing from the engine and runs in a process of its own. |
+| `scripts/statusline.ts` | TypeScript | Installed as one file outside the plugin: `--install` builds it with the engine modules it imports (`scripts/bundle.ts`). It runs in a process of its own. |
 | `dashboard/index.html` | HTML and browser JavaScript | It runs in the browser, served by `dashboard.ts`. |
 | The engine and services | TypeScript, where they were | Moving them under `agentarium/core/` would have changed every import for no gain; `core/` holds only the new runtime. |
 

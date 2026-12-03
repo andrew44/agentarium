@@ -23,8 +23,10 @@
  *   * Copilot in VS Code and the Copilot app: no status line or mods there, so vscode/extension.js
  *     (a status bar item) and a small window (scripts/dashboard.ts --copilot) show the
  *     premium-request forecast from --copilot --json.
- * A single self-contained file (Node.js built-ins only): --install copies it to
- * ~/.agentarium/statusline.mts. Never throws: on any problem it prints a minimal line and exits 0.
+ * --install builds it, with the agentarium modules it imports (currency, prices, the allowance
+ * calendar, Copilot's multipliers, the config file), into one file at ~/.agentarium/statusline.mts
+ * (scripts/bundle.ts), so the status line keeps working when the plugin moves or updates. Never
+ * throws: on any problem it prints a minimal line and exits 0.
  *
  * Usage
  *   statusline.ts                     render once from the stdin JSON (what the CLIs do)
@@ -61,9 +63,21 @@ import {
   closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync,
   renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import '../agentarium/profile.ts'      // fills unset settings from ~/.agentarium/config.json "settings", as every helper does
+import { calendar, periodOf, workingDaysLeft, ymd } from '../agentarium/engine/allowance.ts'
+import { CURRENCIES, currency, currencyCode, formatMoney } from '../agentarium/engine/currency.ts'
+import { apiUsage } from '../agentarium/engine/evidence.ts'
+import { defaultMultiplier } from '../agentarium/engine/premium.ts'
+import { claudeModelId, DEFAULT_PRICE, PRICES, ratesFor, usageCostUsd as tokenCostUsd, type Rates } from '../agentarium/engine/pricing.ts'
+import { int, isObj, parseTs } from '../agentarium/util.ts'
+
+// for the scripts and tests that read them from the status line
+export { claudeModelId, currency, DEFAULT_PRICE, formatMoney, parseTs, PRICES, ratesFor }
 
 type Obj = Record<string, any>
 type RGB = [number, number, number]
@@ -78,27 +92,6 @@ const COPY_NAME = 'statusline.mts'
 const SELF = fileURLToPath(import.meta.url)
 const HERE = dirname(SELF)
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
-
-// This file runs on its own (copied to ~/.agentarium/statusline.mts), so it can't import
-// agentarium/profile.ts. The settings it reads (budgets, currency, outlook, Copilot allowance) are
-// filled in here the same way: env first, then ~/.agentarium/config.json "settings". The profile
-// presets don't touch any of them.
-;(() => {
-  try {
-    const c = JSON.parse(readFileSync(join(CFG_DIR, 'config.json'), 'utf8'))
-    for (const [k, v] of Object.entries(isObj(c?.settings) ? c.settings : {})) {
-      const name = /^AGENTARIUM_[A-Z0-9_]+$/.test(k) ? k : /^[a-z][a-z0-9_]*$/.test(k) ? `AGENTARIUM_${k.toUpperCase()}` : null
-      if (name && (process.env[name] ?? '') === '' && v !== null && typeof v !== 'object') process.env[name] = String(v)
-    }
-  } catch {
-    // no config file
-  }
-})()
-const int = (v: unknown) => {
-  const n = Math.trunc(Number(v ?? 0))
-  return Number.isFinite(n) ? n : 0
-}
 const nowS = () => Date.now() / 1000
 
 function isFile(p: string): boolean {
@@ -125,74 +118,8 @@ function roundHalfEven(x: number): number {
 
 export const DEFAULT_CFG: Obj = { theme: 'system', cache_ttl: null, width: 12, warn: 75, crit: 90 }
 
-// ---- currency: keep identical to agentarium/engine/currency.ts (tests/features.test.ts checks) ---
-// BEGIN CURRENCY
-// Display currency: USD, EUR or GBP (default). Chosen by AGENTARIUM_CURRENCY, then "currency" in
-// statusline.json; "$", "€", "£", "usd", "euro", "pounds" ... are accepted too. Prices are in USD
-// and converted at the rate in AGENTARIUM_USD_EUR / AGENTARIUM_USD_GBP, then "usd_eur" /
-// "usd_gbp" in statusline.json, then the defaults below (`statusline.ts --update-rate` saves
-// today's rates).
-export const CURRENCIES: Record<string, [symbol: string, key: string | null, rate: number]> = {
-  USD: ['$', null, 1.0], EUR: ['€', 'usd_eur', 0.86], GBP: ['£', 'usd_gbp', 0.76],
-}
-export const DEFAULT_CURRENCY = 'GBP'
-export const CURRENCY_ALIASES: Record<string, string> = {
-  $: 'USD', US$: 'USD', DOLLAR: 'USD', DOLLARS: 'USD', '€': 'EUR', EURO: 'EUR',
-  EUROS: 'EUR', '£': 'GBP', POUND: 'GBP', POUNDS: 'GBP', STERLING: 'GBP',
-}
-
-/** 'eur', '€', 'Euro' ... -> 'EUR'; null if not a supported currency. */
-export function currencyCode(value: unknown): string | null {
-  let v = String(value ?? '').trim().toUpperCase()
-  v = Object.hasOwn(CURRENCY_ALIASES, v) ? CURRENCY_ALIASES[v] : v
-  return Object.hasOwn(CURRENCIES, v) ? v : null
-}
-
-/** -> [code, symbol, units of that currency per US dollar]. */
-export function currency(cfg: Record<string, any> | null | undefined): [string, string, number] {
-  const c = cfg ?? {}
-  const code = currencyCode(process.env.AGENTARIUM_CURRENCY) ?? currencyCode(c.currency) ?? DEFAULT_CURRENCY
-  let [symbol, key, rate] = CURRENCIES[code]
-  if (key) {
-    for (const v of [process.env['AGENTARIUM_' + key.toUpperCase()], c[key]]) {
-      if (v !== undefined && v !== null && v !== '' && Number(v) > 0) {
-        rate = Number(v)
-        break
-      }
-    }
-  }
-  return [code, symbol, rate]
-}
-
-/** '£12.50', or whole units above 25: '£1,235'. */
-export function formatMoney(amount: unknown, symbol: string): string {
-  const a = Number(amount) || 0
-  const sign = a < 0 ? '-' : ''
-  const digits = Math.abs(a) > 25 ? 0 : 2
-  return sign + symbol + Math.abs(a).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-}
-// END CURRENCY
-
-// Price tables (USD per million tokens). Only used when the CLI does not report a cost itself
-// (Copilot, or older Claude Code). Marked with "~" on screen.
-//  1. {"prices": {"opus": [5, 25], "sonnet": [3, 15]}} in statusline.json wins (substring match);
-//  2. then data/model-prices.json, per Claude model id, kept current by
-//     .github/workflows/update-prices.yml from Claude's pricing page;
-//  3. then this per-family fallback.
-export const PRICES: Record<string, [number, number]> = {
-  opus: [5.0, 25.0], sonnet: [3.0, 15.0], haiku: [1.0, 5.0], gpt: [2.5, 10.0], gemini: [1.25, 10.0],
-}
-export const DEFAULT_PRICE: [number, number] = [3.0, 15.0]
-const FAST_MULTIPLIER = 2.0             // usage.speed == "fast": fast mode bills 2x the standard rates
-const CACHE_WRITE_5M = 1.25             // x input, when a model has no listed rate
-const CACHE_WRITE_1H = 2.0
-const CACHE_READ = 0.1
-// data/model-prices.json sits two levels up in the repo; `--install` copies it next to the installed script.
-const MODEL_PRICES_FILES = [join(HERE, 'model-prices.json'), join(HERE, '..', 'data', 'model-prices.json')]
-const CLAUDE_FAMILIES = 'fable|mythos|opus|sonnet|haiku'
-const FAMILY_FIRST = new RegExp(String.raw`(${CLAUDE_FAMILIES})[\s_-]*(\d+)(?:[.-](\d)(?!\d))?`)
-const VERSION_FIRST = new RegExp(String.raw`(\d+)[.-](\d)(?!\d)[\s_-]*(${CLAUDE_FAMILIES})`)
-let modelPricesCache: Obj | null = null
+// The price list the installed copy reads beside itself (agentarium/engine/pricing.ts looks there too).
+const PRICE_LIST = join(HERE, '..', 'data', 'model-prices.json')
 
 // ----------------------------------------------------------------------------- config ---
 
@@ -368,38 +295,6 @@ export function mmss(seconds: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 
-/** {modelId: entry} from data/model-prices.json ({} if missing or unreadable). */
-export function loadModelPrices(): Obj {
-  if (modelPricesCache === null) {
-    modelPricesCache = {}
-    for (const path of MODEL_PRICES_FILES) {
-      try {
-        const data = readJson(path) as Obj
-        modelPricesCache = isObj(data?.models) ? data.models : {}
-        break
-      } catch {
-        continue
-      }
-    }
-  }
-  return modelPricesCache!
-}
-
-/** Canonical id for a Claude model name or id, e.g. 'Opus 5.5' or 'claude-opus-5-5[1m]' ->
- *  'claude-opus-5-5'; 'claude-3-5-haiku-20241022' -> 'claude-3-5-haiku'. null if not Claude. */
-export function claudeModelId(model: string | null | undefined): string | null {
-  const m = (model || '').toLowerCase()
-  let hit = VERSION_FIRST.exec(m)
-  if (hit) return `claude-${hit[1]}-${hit[2]}-${hit[3]}`
-  hit = FAMILY_FIRST.exec(m)
-  if (!hit) return null
-  const family = hit[1]
-  const major = Number(hit[2])
-  const minor = hit[3]
-  const ver = minor && minor !== '0' ? `${major}-${minor}` : `${major}`
-  return major < 4 ? `claude-${ver}-${family}` : `claude-${family}-${ver}`
-}
-
 /** Human name for a Claude model id, e.g. 'claude-opus-5-5[1m]' -> 'Claude Opus 5.5',
  *  'claude-3-5-haiku-20241022' -> 'Claude 3.5 Haiku'. The raw id is returned for non-Claude models. */
 export function prettyModelName(model: string | null | undefined): string {
@@ -414,94 +309,18 @@ export function prettyModelName(model: string | null | undefined): string {
   return `Claude ${cap(m[4])} ${ver}`
 }
 
-export type Rates = { input: number, output: number, cache_write_5m: number, cache_write_1h: number, cache_read: number, long_context?: Obj }
-
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const dashed = (s: string) => s.toLowerCase().replace(/[\s._]+/g, '-')
-const num = (v: unknown) => {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
-  if (!Number.isFinite(n)) throw new TypeError(`not a number: ${String(v)}`)
-  return n
-}
-
-/** Per-million-token USD rates: input, output, cache_write_5m, cache_write_1h, cache_read
- *  (plus long_context when the model has a long-prompt tier). */
-export function ratesFor(model: string | null | undefined, cfg: Obj): Rates {
-  const m = (model || '').toLowerCase()
-  let best: [string, number, number, number | null] | null = null
-  for (const [k, v] of Object.entries(isObj(cfg.prices) ? cfg.prices : {})) {   // user overrides: most specific key wins
-    try {
-      const key = dashed(String(k))
-      if (key && Array.isArray(v) && new RegExp(`(?<![a-z0-9])${escapeRe(key)}(?![0-9])`).test(dashed(m)) &&
-          (best === null || key.length > best[0].length)) {
-        best = [key, num(v[0]), num(v[1]), v.length > 2 ? num(v[2]) : null]
-      }
-    } catch {
-      // a malformed override is ignored
-    }
-  }
-  if (best) {
-    const [, pin, pout, pread] = best
-    return { input: pin, output: pout, cache_write_5m: pin * CACHE_WRITE_5M, cache_write_1h: pin * CACHE_WRITE_1H,
-      cache_read: pread === null ? pin * CACHE_READ : pread }
-  }
-  const entry = loadModelPrices()[claudeModelId(m) || '']
-  if (isObj(entry)) {
-    try {
-      const pin = num(entry.input)
-      const rates: Rates = { input: pin, output: num(entry.output),
-        cache_write_5m: num(entry.cache_write_5m ?? pin * 1.25),
-        cache_write_1h: num(entry.cache_write_1h ?? pin * 2.0),
-        cache_read: num(entry.cache_read ?? pin * 0.1) }
-      if (isObj(entry.long_context)) rates.long_context = entry.long_context
-      return rates
-    } catch {
-      // fall through to the family prices
-    }
-  }
-  let [pin, pout] = DEFAULT_PRICE
-  for (const [key, val] of Object.entries(PRICES)) {
-    if (m.includes(key)) {
-      [pin, pout] = val
-      break
-    }
-  }
-  return { input: pin, output: pout, cache_write_5m: pin * 1.25, cache_write_1h: pin * 2.0, cache_read: pin * 0.1 }
-}
-
 /** [input, output] USD per million tokens. */
 export function priceFor(model: string | null | undefined, cfg: Obj): [number, number] {
   const r = ratesFor(model, cfg)
   return [r.input, r.output]
 }
 
-/** Cost of one usage object (one request) in USD: the model's input, output, cache-write and
- *  cache-read rates, Haiku-style long-prompt tiers, and fast mode at 2x. */
+/** Cost of one usage object (one request, as the transcript has it) in USD: agentarium/engine/pricing.ts. */
 export function usageCostUsd(u: Obj, model: string | null | undefined, cfg: Obj): number {
-  let r = ratesFor(model, cfg)
-  const cc = isObj(u.cache_creation) ? u.cache_creation : {}
-  const w1h = int(cc.ephemeral_1h_input_tokens)
-  let w5m = int(cc.ephemeral_5m_input_tokens)
-  if (!(w1h || w5m)) w5m = int(u.cache_creation_input_tokens)
-  const inp = int(u.input_tokens)
-  const read = int(u.cache_read_input_tokens)
-  const lc = r.long_context
-  if (lc && inp + w5m + w1h + read > int(lc.threshold)) {
-    r = { ...r, ...Object.fromEntries(Object.entries(lc).filter(([k]) => k !== 'threshold').map(([k, v]) => [k, Number(v)])) }
-  }
-  const usd = (inp * r.input + int(u.output_tokens) * r.output + w5m * r.cache_write_5m + w1h * r.cache_write_1h +
-    read * r.cache_read) / 1e6
-  return u.speed === 'fast' ? usd * FAST_MULTIPLIER : usd
+  return tokenCostUsd(apiUsage(u), model, cfg)
 }
 
 // ----------------------------------------------------------------------------- transcript
-
-export function parseTs(s: unknown): number | null {
-  if (s === null || s === undefined || s === '' || s === 0) return null
-  if (typeof s === 'number') return s > 1e11 ? s / 1000 : s
-  const t = Date.parse(String(s))
-  return Number.isNaN(t) ? null : t / 1000
-}
 
 function mtime(p: string): number {
   try {
@@ -748,50 +567,6 @@ function budgetNum(name: string): number | null {
   return Number.isFinite(v) && v > 0 ? v : null
 }
 
-// The monthly allowance's calendar: a copy of agentarium/engine/allowance.ts (this file is installed
-// on its own). tests/features.test.ts holds the two together.
-const ALLOWANCE_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
-const ymdOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-export type Calendar = { resetDay: number, workdays: Set<number>, daysOff: [string, string][] }
-
-export function allowanceCalendar(): Calendar {
-  const wd = (process.env.AGENTARIUM_BUDGET_WORKDAYS ?? '').trim().toLowerCase()
-  let workdays = new Set<number>()
-  if (wd === 'all' || wd === 'every' || wd === 'daily') workdays = new Set([0, 1, 2, 3, 4, 5, 6])
-  else for (const part of wd.split(',').map((p) => p.trim()).filter(Boolean)) {
-    const [a, b] = part.split('-').map((x) => ALLOWANCE_DAYS.indexOf(x.trim().slice(0, 3)))
-    if (a < 0 || (b !== undefined && b < 0)) continue
-    if (b === undefined) workdays.add(a)
-    else for (let d = a; ; d = (d + 1) % 7) { workdays.add(d); if (d === b) break }
-  }
-  if (!workdays.size) workdays = new Set([1, 2, 3, 4, 5])
-  const daysOff: [string, string][] = []
-  for (const part of (process.env.AGENTARIUM_BUDGET_DAYS_OFF ?? '').split(',').map((p) => p.trim()).filter(Boolean)) {
-    const [a, b = a] = part.split('..').map((x) => x.trim())
-    if (/^\d{4}-\d{2}-\d{2}$/.test(a) && /^\d{4}-\d{2}-\d{2}$/.test(b)) daysOff.push(a <= b ? [a, b] : [b, a])
-  }
-  const r = Math.trunc(Number((process.env.AGENTARIUM_BUDGET_RESET_DAY ?? '').trim() || 1))
-  return { resetDay: Number.isFinite(r) ? Math.min(31, Math.max(1, r)) : 1, workdays, daysOff }
-}
-
-export function periodOf(d: Date, resetDay: number): { start: string, end: string } {
-  const at = (y: number, m: number) => new Date(y, m, Math.min(resetDay, new Date(y, m + 1, 0).getDate()))
-  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-  let start = at(day.getFullYear(), day.getMonth())
-  if (day < start) start = at(day.getFullYear(), day.getMonth() - 1)
-  return { start: ymdOf(start), end: ymdOf(at(start.getFullYear(), start.getMonth() + 1)) }
-}
-
-export function workingDaysLeft(d: Date, cal: Calendar): number {
-  const { end } = periodOf(d, cal.resetDay)
-  let n = 1
-  for (let x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); ymdOf(x) < end; x.setDate(x.getDate() + 1)) {
-    const s = ymdOf(x)
-    if (cal.workdays.has(x.getDay()) && !cal.daysOff.some(([a, b]) => s >= a && s <= b)) n++
-  }
-  return n
-}
-
 /** USD spent on days in [from, to) from till's database (read-only); null if it can't be read. */
 export function rangeCostUsd(from: string, to: string): number | null {
   return readDb((db) => {
@@ -876,8 +651,8 @@ export function budgetLeft(sessionSpent: number, rate: number, stepCost: number,
   const monthly = budgetNum('AGENTARIUM_BUDGET_MONTHLY')
   if (monthly) {
     // today's share of what's left of the allowance over the working days left (engine/allowance.ts)
-    const cal = allowanceCalendar()
-    const usd = periodSpentUsd === undefined ? rangeCostUsd(periodOf(now, cal.resetDay).start, ymdOf(now)) : periodSpentUsd
+    const cal = calendar()
+    const usd = periodSpentUsd === undefined ? rangeCostUsd(periodOf(now, cal.resetDay).start, ymd(now)) : periodSpentUsd
     const share = Math.max(0, monthly - (usd ?? 0) * rate) / Math.max(1, workingDaysLeft(now, cal))
     daily = daily === null ? share : Math.min(daily, share)
   }
@@ -977,7 +752,7 @@ export type Premium = { used: number, allowance: number, left: number, pct: numb
 export function copilotAllowance(): { monthly: number, multiplier: number } | null {
   const monthly = budgetNum('AGENTARIUM_COPILOT_ALLOWANCE')
   if (!monthly) return null
-  return { monthly, multiplier: budgetNum('AGENTARIUM_COPILOT_MULTIPLIER') ?? 1 }
+  return { monthly, multiplier: defaultMultiplier() }
 }
 
 /** Copilot this calendar month: prompts, the premium requests they used (each at the multiplier
@@ -1502,8 +1277,12 @@ async function updateRate(): Promise<number> {
     const r = await fetch(url, { signal: AbortSignal.timeout(8000) })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const rates = ((await r.json()) as Obj).rates
-    usdGbp = num(rates.GBP)
-    usdEur = num(rates.EUR)
+    const rate = (v: unknown) => {
+      if (!(Number(v) > 0)) throw new Error(`no rate in ${JSON.stringify(rates)}`)
+      return Number(v)
+    }
+    usdGbp = rate(rates?.GBP)
+    usdEur = rate(rates?.EUR)
   } catch (e) {
     process.stdout.write(`Could not fetch the rates (${e instanceof Error ? e.message : e}). Set them by hand: AGENTARIUM_USD_GBP=0.76, ` +
       `AGENTARIUM_USD_EUR=0.86, or "usd_gbp" / "usd_eur" in ${CFG_FILE}\n`)
@@ -1595,26 +1374,30 @@ function samePath(a: string, b: string): boolean {
   }
 }
 
-/** Copy this script and the price list to a stable path that survives plugin updates. */
+/** The installed copy: this script with the agentarium modules it imports built in (scripts/bundle.ts), so
+ *  it runs on its own. Run from the installed copy, which has nothing left to build in, it is that file. */
+export function built(): string {
+  const bundler = ['bundle.ts', 'bundle.js'].map((f) => join(HERE, f)).find(isFile)   // .js in a build.ts --out tree
+  if (!bundler) return readFileSync(SELF, 'utf8')
+  // required here, not imported, so the bundler is never built into the copy it builds
+  return (createRequire(import.meta.url)(bundler) as typeof import('./bundle.ts')).bundle(SELF)
+}
+
+/** Build this script and copy the price list to a stable path that survives plugin updates. */
 function copyFiles(): string {
   mkdirSync(CFG_DIR, { recursive: true })
   const dest = installedCopy()
-  if (!samePath(SELF, dest)) replaceFile(SELF, dest)
-  for (const prices of MODEL_PRICES_FILES.slice(1)) {        // prices travel with it
-    if (isFile(prices)) {
-      replaceFile(prices, join(CFG_DIR, 'model-prices.json'))
-      break
-    }
-  }
+  if (!samePath(SELF, dest)) putFile(built(), dest)
+  if (isFile(PRICE_LIST)) putFile(readFileSync(PRICE_LIST), join(CFG_DIR, 'model-prices.json'))   // prices travel with it
   return dest
 }
 
-/** Put a copy of `src` at `dest`, unless it's there already: written beside it and renamed into
- *  place, so the status line, which runs `dest` every second, never reads half a file. */
-function replaceFile(src: string, dest: string): void {
-  if (same(src, dest)) return
+/** Put `data` at `dest`, unless it's there already: written beside it and renamed into place, so the
+ *  status line, which runs `dest` every second, never reads half a file. */
+function putFile(data: string | Buffer, dest: string): void {
+  if (holds(dest, data)) return
   const tmp = `${dest}.${process.pid}.tmp`
-  copyFileSync(src, tmp)
+  writeFileSync(tmp, data)
   try {
     renameSync(tmp, dest)
   } catch {
@@ -1719,19 +1502,19 @@ function setBand(on: boolean): number {
   return 0
 }
 
-function same(a: string, b: string): boolean {
+/** Does the file at `path` hold exactly `data`? */
+function holds(path: string, data: string | Buffer): boolean {
   try {
-    return readFileSync(a).equals(readFileSync(b))
+    return readFileSync(path).equals(typeof data === 'string' ? Buffer.from(data) : data)
   } catch {
     return false
   }
 }
 
-/** True when the installed copy or its price list differs from the one beside this script. */
+/** True when the installed copy or its price list differs from what this script would install. */
 function outOfDate(): boolean {
-  if (!same(installedCopy(), SELF)) return true
-  const prices = MODEL_PRICES_FILES.slice(1).find(isFile)
-  return Boolean(prices) && !same(join(CFG_DIR, 'model-prices.json'), prices!)
+  if (!samePath(SELF, installedCopy()) && !holds(installedCopy(), built())) return true
+  return isFile(PRICE_LIST) && !holds(join(CFG_DIR, 'model-prices.json'), readFileSync(PRICE_LIST))
 }
 
 /** SessionStart hook. Quiet and fast; never fails the session.

@@ -9,7 +9,7 @@ import { join } from 'node:path'
 
 import type { HookEvent } from '../core/types.ts'
 import {
-  addUsage, prompt, TOOL_CODE_EDIT, TOOL_OTHER, TOOL_READ, TOOL_SHELL, TOOL_SKILL, toolCall, tokenUsage,
+  addUsage, apiUsage, prompt, TOOL_CODE_EDIT, TOOL_OTHER, TOOL_READ, TOOL_SHELL, TOOL_SKILL, toolCall, tokenUsage,
   type SessionEvidence, type ToolCall, type ToolKind, type TokenUsage,
 } from '../engine/evidence.ts'
 import { PlatformAdapter, type LifecycleEvent, type ToolOutput } from '../platform/adapter.ts'
@@ -33,18 +33,6 @@ function userText(msg: Obj): string {
     return content.filter((p) => isObj(p) && p.type === 'text').map((p) => p.text ?? '').join(' ')
   }
   return ''
-}
-
-function toUsage(u: Obj): TokenUsage {
-  const cc = isObj(u.cache_creation) ? u.cache_creation : {}
-  return tokenUsage({
-    inputTokens: int(u.input_tokens),
-    outputTokens: int(u.output_tokens),
-    cacheCreationTokens: int(u.cache_creation_input_tokens),
-    cacheReadTokens: int(u.cache_read_input_tokens),
-    cacheCreation1hTokens: int(cc.ephemeral_1h_input_tokens),
-    fast: u.speed === 'fast',
-  })
 }
 
 export class ClaudeCodeAdapter extends PlatformAdapter {
@@ -158,7 +146,7 @@ export class ClaudeCodeAdapter extends PlatformAdapter {
     }
     ev.usage = tokenUsage()
     for (const [model, u] of usage.values()) {
-      const tu = toUsage(u)
+      const tu = apiUsage(u)
       addUsage(ev.usage, tu)
       ev.usageRecords.push([model, tu])
     }

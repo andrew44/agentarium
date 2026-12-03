@@ -1014,7 +1014,7 @@ turns each in-process hook call into the command call the rest of agentarium alr
 **The design.**
 
 - **One self-contained file per host.** `plugins/cline/agentarium.ts` exports the plugin and imports nothing but
-  Node built-ins, the same rule as `statusline.ts`, because `cline plugin install` may copy the file somewhere
+  Node built-ins, as the installed status line does, because `cline plugin install` may copy the file somewhere
   else. The path to `scripts/run.sh` is written into it at install time. Kilo Code and OpenCode each get their
   own small entry file later, sharing the same transport code by copy, checked by a test that the shared block is
   identical in each.
