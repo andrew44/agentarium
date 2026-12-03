@@ -139,6 +139,14 @@ describe('dashboard', () => {
     const data = await (await fetch(base + '/api/data?days=7')).json() as any
     assert.equal(data.daily.length, 7)
     assert.equal((await fetch(base + '/nope')).status, 404)
+    // both pages name the icon, and a browser that asks for /favicon.ico by habit gets it too
+    assert.ok((await (await fetch(base + '/copilot')).text()).includes('href="/favicon.svg"'))
+    for (const path of ['/favicon.svg', '/favicon.ico']) {
+      const icon = await fetch(base + path)
+      assert.equal(icon.status, 200)
+      assert.equal(icon.headers.get('content-type'), 'image/svg+xml')
+      assert.ok((await icon.text()).startsWith('<svg'))
+    }
     // a page that points its own host name at this machine (DNS rebinding) gets nothing
     const status = (host: string) => new Promise<number>((resolve, reject) => {
       const { port } = srv.address() as AddressInfo
