@@ -229,6 +229,8 @@ agentarium/
 ├── data/providers.json             equivalent offerings across providers (bazaar, crystal-ball)
 ├── data/plans.json                 Claude subscription plans and list prices (all-you-can-eat)
 ├── dashboard/index.html            the dashboard page
+├── dashboard/copilot.html          the small Copilot window (/copilot)
+├── dashboard/favicon.svg           the icon both pages show in the browser tab
 ├── tests/                          node:test suite (*.test.ts) and the installer check
 ├── package.json / tsconfig.json    dev dependencies (TypeScript, @types/node) and type-check settings
 ├── docs/                           guides (you are here)
