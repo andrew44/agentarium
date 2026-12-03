@@ -254,12 +254,75 @@ describe('doggybag', () => {
     assert.ok(doggybag.resolveTranscript({ transcript_path: root }, 'copilot')!.includes(`${sep}other${sep}`))
   })
 
+  test("Copilot's session is looked up by its id, not by walking every session", (c) => {
+    const { t } = setup(c)
+    const root = t.mkdir('.copilot', 'session-state')
+    mkdirSync(join(root, 'new'))
+    writeFileSync(join(root, 'new', 'events.jsonl'), '{}\n')
+    writeFileSync(join(root, 'old.jsonl'), '{}\n')                    // the layout older versions wrote
+    return withEnv({ COPILOT_HOME: join(t.home, '.copilot') }, () => {
+      assert.equal(doggybag.resolveTranscript({ sessionId: 'new' }, 'copilot'), join(root, 'new', 'events.jsonl'))
+      assert.equal(doggybag.resolveTranscript({ sessionId: 'old' }, 'copilot'), join(root, 'old.jsonl'))
+      // no file for this session yet: nothing, rather than another session's transcript
+      assert.equal(doggybag.resolveTranscript({ sessionId: 'unwritten' }, 'copilot'), null)
+      assert.equal(doggybag.resolveTranscript({ sessionId: '../new' }, 'copilot'), null)          // never a path outside it
+    })
+  })
+
   test('digest', (c) => {
     const { t } = setup(c)
     const path = writeTranscript(t.home, 'h', [user('add a login page'),
       assistant('m1', [['Edit', { file_path: '/w/login.py' }], ['Bash', { command: 'pytest -q' }]])])
     const r = doggybag.digest(path)
     assert.deepEqual([r.prompts, r.files, r.cmds], [['add a login page'], ['/w/login.py'], ['pytest -q']])
+  })
+
+  test('digest skips tool results unread, and only them', (c) => {
+    const { t } = setup(c)
+    const result = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'npm ERR! '.repeat(500) }] } }
+    const path = writeTranscript(t.home, 'h', [user('why does "type":"tool_result" show up in the log?'),
+      assistant('m1', [['Bash', { command: 'npm test' }]]), result, user('now fix it'), result])
+    assert.deepEqual(doggybag.digest(path).prompts, ['why does "type":"tool_result" show up in the log?', 'now fix it'])
+  })
+
+  test('the branch comes from one git status', () => {
+    assert.equal(doggybag.branchName('## main...origin/main [ahead 1]', ''), 'main')
+    assert.equal(doggybag.branchName('## feature/x', ''), 'feature/x')
+    assert.equal(doggybag.branchName('## No commits yet on trunk', ''), 'trunk')
+    assert.equal(doggybag.branchName('## HEAD (no branch)', 'abc1234 fix the login'), 'abc1234')
+    assert.equal(doggybag.branchName('', ''), '')                    // not a repository
+  })
+
+  test('the note has the git state', (c) => {
+    const { cwd, transcript } = setup(c)
+    const g = (...a: string[]) => spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    if (g('init', '-q', '-b', 'trunk').status !== 0) return
+    writeFileSync(join(cwd, 'a.txt'), 'a')
+    g('add', 'a.txt')
+    g('commit', '-qm', 'first commit')
+    writeFileSync(join(cwd, 'b.txt'), 'b')
+    const m = doggybag.pack({ session_id: 'sess', cwd, transcript_path: transcript('2026-01-01T00:00:00Z') }, 'claude-code', 'manual')!
+    const note = readFileSync(m.path, 'utf8')
+    assert.ok(note.includes('- branch `trunk`, 1 uncommitted change(s)\n  - `?? b.txt`'), note)   // .doggybag/ ignores itself
+    assert.ok(/- recent: `[0-9a-f]+ first commit`/.test(note))
+  })
+
+  test('session end packs in the background, and before answering on /clear', async (c) => {
+    const { cwd, transcript } = setup(c)
+    const path = transcript('2026-01-01T00:00:00Z')
+    const note = join(cwd, '.doggybag', 'sess.md')
+    doggybag.end({ session_id: 'sess', cwd, transcript_path: path, reason: 'clear' }, 'claude-code')
+    assert.ok(existsSync(note), '/clear: the next session reads it straight away')
+    unlinkSync(note)
+    unlinkSync(note.replace(/\.md$/, '.json'))
+    doggybag.end({ session_id: 'sess', cwd, transcript_path: path, reason: 'prompt_input_exit' }, 'claude-code')
+    for (let i = 0; i < 100 && !existsSync(note.replace(/\.md$/, '.json')); i++) await new Promise((r) => setTimeout(r, 100))
+    assert.ok(existsSync(note), 'packed by the background watcher')
+    for (let i = 0; i < 20 && existsSync(join(cwd, '.doggybag', 'sess.job')); i++) await new Promise((r) => setTimeout(r, 100))
+    assert.ok(!existsSync(join(cwd, '.doggybag', 'sess.job')), 'the watcher tidies its job away')
+    // already packed for the latest activity: nothing to start
+    doggybag.end({ session_id: 'sess', cwd, transcript_path: path, reason: 'other' }, 'claude-code')
+    assert.ok(!existsSync(join(cwd, '.doggybag', 'sess.job')))
   })
 
   test('the hook commands run quietly', (c) => {
