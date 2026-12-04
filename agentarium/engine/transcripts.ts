@@ -1,8 +1,9 @@
 /**
  * Where Claude Code keeps its transcripts (~/.claude/projects/<folder>/<session>.jsonl), and finding one.
- * Shared by every helper that replays a session; reading what is in a transcript is trace.ts's job.
+ * Shared by every helper that replays a session, with a quick read that leaves its tool results out;
+ * making sense of what is in a transcript is trace.ts's job.
  */
-import { readdirSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -84,4 +85,21 @@ export function recentTranscripts(days: number, root = projectsDir(), limit = 50
   }
   scan(root, 0)
   return found.sort((a, b) => b[1] - a[1]).slice(0, limit).map(([p]) => p)
+}
+
+const TOOL_RESULT = Buffer.from('"type":"tool_result"')
+const USER = Buffer.from('"type":"user"')
+
+/** A transcript's lines, decoded, without its tool results. Those are most of a long transcript's bytes and
+ *  hold no prompt, reply, tool call or usage, so they are skipped before they are decoded or parsed. A quote
+ *  inside a JSON string is escaped, so no prompt or reply can look like these keys. */
+export function* linesWithoutToolResults(path: string): Generator<string> {
+  const buf = readFileSync(path)
+  for (let s = 0; s < buf.length;) {
+    let e = buf.indexOf(10, s)
+    if (e < 0) e = buf.length
+    const line = buf.subarray(s, e)
+    if (line.indexOf(TOOL_RESULT) < 0 || line.indexOf(USER) < 0) yield buf.toString('utf8', s, e)
+    s = e + 1
+  }
 }
