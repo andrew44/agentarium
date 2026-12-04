@@ -46,6 +46,7 @@ platform hook  ->  scripts/run.sh  ->  scripts/launch.mjs  ->  scripts/controlle
 - **`scripts/mods.ts`** is the catalogue: every helper that answers a hook, its settings, dependencies, tables and the events it subscribes to on each platform. The hook files are generated from it.
 - **`scripts/<id>.ts`** is a mod's code: its handlers as `export const hooks`, and its command-line commands.
 - **`agentarium/engine/`** and **`agentarium/services/`** hold the logic every mod shares. A rule two mods need lives there, never in both.
+- **`scripts/statusline.ts`** is installed as one file outside the plugin, which `scripts/bundle.ts` builds from it and the agentarium modules it imports. Those modules import only each other and Node built-ins, and export declarations or a list (no `export default`, `export ... from` or `export let`). `npm test` builds the status line and fails on anything the bundler can't inline.
 
 [Architecture](docs/architecture.md) has the detail and the diagrams.
 

@@ -42,7 +42,7 @@ If nothing needs changing, say so in the pull request rather than skipping the c
 - Every hooked helper is a mod declared in `scripts/mods.ts`; its script exports its handlers as `hooks`, and a handler returns decisions, never prints. The hook files are generated from the catalogue (`node scripts/build.ts hooks`): never edit them by hand. Everything runs through `scripts/run.sh`, never `node` directly.
 - A hook never blocks the user by crashing: it exits 0 and logs errors (`ctx.log`, never stdout). Every guard declares an `AGENTARIUM_<ID>` switch with `off` and records what it did in an `<id>_events` table.
 - Privacy: everything stays in `~/.agentarium/`. Never store prompt text, file contents or command text unless the user has opted in.
-- `scripts/statusline.ts` must stay a single self-contained file: `--install` copies it on its own.
+- `scripts/statusline.ts` is installed as one file that `scripts/bundle.ts` builds from it and the agentarium modules it imports. Those modules import only each other and Node built-ins, with no `export default`, `export ... from` or `export let`: the bundler refuses them.
 - Do not bump versions for a patch: the version workflow commits the bump to each pull request, and merging to `main` releases it. For a minor or major release, raise `version` in both `.claude-plugin/plugin.json` and `plugin.json`.
 
 ## Before you finish

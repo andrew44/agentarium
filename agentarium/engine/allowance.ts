@@ -16,8 +16,8 @@
  *   AGENTARIUM_BUDGET_WORKDAYS    mon-fri (default)        e.g. "mon-sat", "sun-thu", "mon,wed,fri", "all"
  *   AGENTARIUM_BUDGET_DAYS_OFF    e.g. "2026-12-24..2026-12-31,2027-01-04"   holidays, dates or ranges
  *
- * Pure date arithmetic, no imports: scripts/statusline.ts keeps its own copy of `periodOf` and
- * `workingDaysLeft` (it is installed as a single file) and a test holds the two together.
+ * Pure date arithmetic, no imports. The status line uses it too (scripts/bundle.ts builds its
+ * installed copy).
  */
 
 export type Calendar = {
