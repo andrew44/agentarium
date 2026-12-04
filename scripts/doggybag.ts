@@ -15,7 +15,8 @@
  *                                watcher that packs the doggybag LEAD seconds before the cache expires.
  *   doggybag.ts prompt [source]  UserPromptSubmit: if this session's cache already went cold, make sure
  *                                a doggybag is packed and say how to carry on cheaply (and why).
- *   doggybag.ts end    [source]  SessionEnd: stop the watcher and pack a doggybag if none is current.
+ *   doggybag.ts end    [source]  SessionEnd: stop the watcher and pack a doggybag if none is current (in
+ *                                the background; on /clear before answering, for the next session).
  *   doggybag.ts compact [source] PreCompact (/compact or auto-compact): pack one first, so the file list
  *                                and decisions a summary drops are still on disk.
  *   doggybag.ts start  [source]  SessionStart (startup, /clear): load the folder's latest doggybag;
@@ -53,6 +54,7 @@ import { defaultDbPath } from '../agentarium/config.ts'
 import { native, type HookHandler, type HookInput } from '../agentarium/core/index.ts'
 import { withDb, type Db } from '../agentarium/engine/db.ts'
 import * as lessons from '../agentarium/engine/lessons.ts'
+import { linesWithoutToolResults } from '../agentarium/engine/transcripts.ts'
 import { anonSessionId, errText, fmt, int, isMain, isObj, logErr, now, parseTs, readStdin, sha1, type Obj } from '../agentarium/util.ts'
 import { currency, formatMoney, loadCfg, usageCostUsd } from './statusline.ts'
 import { hook } from './mods.ts'
@@ -156,29 +158,30 @@ function walkJsonl(directory: string): string[] {
   }
 }
 
-/** Newest *.jsonl under `directory`; if `sid` is given, only files whose path names it count
- *  (falling back to any file when none does). */
-function newestJsonl(directory: string, sid?: string | null): string | null {
-  const files = walkJsonl(directory)
-  const pick = (xs: string[]) => xs.reduce<[string | null, number]>((best, p) => {
+/** Newest *.jsonl under `directory`. */
+function newestJsonl(directory: string): string | null {
+  return walkJsonl(directory).reduce<[string | null, number]>((best, p) => {
     const m = mtime(p)
     return m > best[1] ? [p, m] : best
   }, [null, 0])[0]
-  if (sid) {
-    const own = pick(files.filter((p) => relative(directory, p).split(/[/\\]/).includes(sid) || basename(p, '.jsonl') === sid))
-    if (own) return own
-  }
-  return pick(files)
 }
+
+const copilotState = () => join(process.env.AGENTARIUM_COPILOT_HOME || process.env.COPILOT_HOME || join(HOME, '.copilot'), 'session-state')
 
 export function resolveTranscript(d: Obj, source: string): string | null {
   let t = d.transcript_path || d.transcriptPath
-  if (!t && source === 'copilot') t = join(process.env.COPILOT_HOME || join(HOME, '.copilot'), 'session-state')   // best effort
+  if (!t && source === 'copilot') t = copilotState()   // best effort
   if (!t) return null
   let p: string | null = String(t)
   if (isDir(p)) {
-    const sid = d.session_id || d.sessionId
-    p = newestJsonl(p, sid ? String(sid) : null)
+    const sid = String(d.session_id || d.sessionId || '')
+    if (sid) {
+      // Look where the session's events are kept, never through the whole folder: Copilot's session-state
+      // holds every session ever run, and walking it cost seconds on every prompt.
+      if (!/^[\w.-]+$/.test(sid) || sid === '.' || sid === '..') return null
+      return [join(p, sid, 'events.jsonl'), join(p, `${sid}.jsonl`)].find(isFile) ?? null
+    }
+    p = newestJsonl(p)
   }
   return p && isFile(p) ? p : null
 }
@@ -249,7 +252,7 @@ export function digest(path: string): Digest {
   const tasks = new Map<string, [string, string]>()
   let taskN = 0
   const seenFiles = new Map<string, string>()
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
+  for (const line of linesWithoutToolResults(path)) {         // a note uses nothing in a tool result
     let ev: Obj
     try {
       ev = JSON.parse(line)
@@ -306,6 +309,16 @@ function git(cwd: string, ...args: string[]): string {
   }
 }
 
+/** The branch from `git status --porcelain --branch`'s first line ("## main...origin/main [ahead 1]",
+ *  "## No commits yet on main", "## HEAD (no branch)"); when detached, HEAD's short hash (the first
+ *  word of `recent`, `git log --oneline`). */
+export function branchName(head: string, recent: string): string {
+  const h = head.replace(/^## /, '')
+  if (!head.startsWith('## ')) return ''
+  if (h.startsWith('HEAD (no branch)')) return recent.split(/\s/)[0] ?? ''
+  return (/^(?:No commits yet on|Initial commit on) (\S+)/.exec(h)?.[1] ?? h.split('...')[0].split(' ')[0]) || ''
+}
+
 /** [usd, amount in the display currency, symbol] to re-write `ctx` tokens to the cache. */
 function coldCost(ctx: number, model: string | null): [number | null, number | null, string | null] {
   try {
@@ -335,11 +348,11 @@ function build(d: Obj, path: string, sid: string, reason: string): [string, Dige
     `Written ${stamp()} (${reason}). Folder: ${cwd || 'unknown'}. Model: ${r.model || 'unknown'}.`, '']
   const body: string[] = []
   if (cwd) {
-    const branch = git(cwd, 'branch', '--show-current') || git(cwd, 'rev-parse', '--short', 'HEAD')
-    const status = git(cwd, 'status', '--porcelain')
-    const recent = git(cwd, 'log', '--oneline', '-5')
+    // two git processes, not four: the branch is the first line of `status --branch`
+    const [head = '', ...sl] = git(cwd, 'status', '--porcelain', '--branch').split('\n').filter(Boolean)
+    const recent = head ? git(cwd, 'log', '--oneline', '-5') : ''
+    const branch = branchName(head, recent)
     if (branch) {
-      const sl = status ? status.split('\n') : []
       body.push('## Git', `- branch \`${branch}\`, ${sl.length} uncommitted change(s)`)
       body.push(...sl.slice(0, 12).map((x) => `  - \`${x}\``), ...(sl.length > 12 ? ['  - ...'] : []))
       body.push(...(recent ? recent.split('\n') : []).map((x) => `- recent: \`${x}\``))
@@ -366,13 +379,14 @@ function build(d: Obj, path: string, sid: string, reason: string): [string, Dige
 export type Meta = { session_id: string, cwd: string, source: string, reason: string, written: number,
   cache_ts: number | null, ttl: number, ctx_tokens: number, handoff_tokens: number, model: string | null, path: string }
 
-/** Write the doggybag for this session; returns its metadata (or null without a transcript). */
-export function pack(d: Obj, source: string, reason: string): Meta | null {
+/** Write the doggybag for this session; returns its metadata (or null without a transcript). `clock` is
+ *  cacheClock's answer when the caller has just read it. */
+export function pack(d: Obj, source: string, reason: string, clock?: [number | null, number]): Meta | null {
   const path = resolveTranscript(d, source)
   if (!path) return null
   const sid = sessionId(d)
   const cwd = d.cwd || ''
-  const [lastTs, ttl] = cacheClock(path)
+  const [lastTs, ttl] = clock ?? cacheClock(path)
   const [text, r, est] = build(d, path, sid, reason)
   const outDir = bagDir(cwd, true)
   const out = join(outDir, safe(sid) + '.md')
@@ -439,16 +453,21 @@ function currentMeta(sid: string, cwd: string): Meta | null {
   }
 }
 
-function arm(d: Obj, source: string): void {
-  const path = resolveTranscript(d, source)
-  if (!path) return
+/** Start a background watcher for this session, replacing any earlier one. With `now`, it packs at once
+ *  for that reason instead of waiting for the cache to go cold. */
+function watcher(d: Obj, path: string, source: string, now?: string): void {
   const sid = sessionId(d)
   const token = randomUUID().replaceAll('-', '')
   const job = join(bagDir(d.cwd || '', true), safe(sid) + '.job')
   writeFileSync(job, JSON.stringify({ token, d: { session_id: sid, cwd: d.cwd ?? null, transcript_path: path }, source,
-    started: nowS() }), 'utf8')
+    started: nowS(), ...(now ? { now } : {}) }), 'utf8')
   spawn(process.execPath, ['--disable-warning=ExperimentalWarning', SELF, 'watch', job, token],
     { stdio: 'ignore', detached: true, windowsHide: true }).unref()
+}
+
+function arm(d: Obj, source: string): void {
+  const path = resolveTranscript(d, source)
+  if (path) watcher(d, path, source)
 }
 
 const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000))
@@ -465,6 +484,15 @@ async function watch(jobfile: string, token: string): Promise<void> {
     if (job.token !== token) return                       // a newer watcher (or `end`) replaced this one
     const d: Obj = job.d
     const source = job.source || 'claude-code'
+    if (job.now) {                                        // the session ended: pack now, then tidy up
+      pack(d, source, String(job.now))
+      try {
+        if (JSON.parse(readFileSync(jobfile, 'utf8')).token === token) unlinkSync(jobfile)
+      } catch {
+        // already gone
+      }
+      return
+    }
     const path = resolveTranscript(d, source)
     if (!path) return
     const [last, ttl] = cacheClock(path)
@@ -479,19 +507,26 @@ async function watch(jobfile: string, token: string): Promise<void> {
   }
 }
 
-function end(d: Obj, source: string): void {
+/** SessionEnd: stop the watcher and pack a doggybag if none is current. The pack reads the whole transcript
+ *  and asks git, so it runs in the background, after the hook has answered; on /clear it runs here, because
+ *  the new session's SessionStart reads the note straight after. */
+export function end(d: Obj, source: string, inline = d.reason === 'clear'): void {
   const sid = sessionId(d)
-  try {
-    unlinkSync(join(bagDir(d.cwd || ''), safe(sid) + '.job'))   // invalidates the watcher's token
-  } catch {
-    // no watcher
+  const stop = () => {
+    try {
+      unlinkSync(join(bagDir(d.cwd || ''), safe(sid) + '.job'))   // invalidates the watcher's token
+    } catch {
+      // no watcher
+    }
   }
   const path = resolveTranscript(d, source)
-  if (!path) return
-  const [last] = cacheClock(path)
+  if (!path) return stop()
+  const clock = cacheClock(path)
   const meta = currentMeta(sid, d.cwd || '')
-  if (meta && last && meta.cache_ts === last) return          // already packed for the latest activity
-  pack(d, source, 'session-end')
+  if (meta && clock[0] && meta.cache_ts === clock[0]) return stop()   // already packed for the latest activity
+  if (!inline) return watcher(d, path, source, 'session-end')       // a new token stops the old watcher too
+  stop()
+  pack(d, source, 'session-end', clock)
 }
 
 // ------------------------------------------------------------------ session start ----------
@@ -574,7 +609,7 @@ export function prompt(d: Obj, source: string): Obj | null {
   const sid = sessionId(d)
   const cwd = d.cwd || ''
   let meta = currentMeta(sid, cwd)
-  if (!(meta && meta.cache_ts === last && isFile(meta.path || ''))) meta = pack(d, source, 'cache-expired')
+  if (!(meta && meta.cache_ts === last && isFile(meta.path || ''))) meta = pack(d, source, 'cache-expired', [last, ttl])
   if (!meta || (meta.ctx_tokens || 0) < cfg.coldMinTokens()) return null
   const [, amount, symbol] = coldCost(meta.ctx_tokens, meta.model)
   const cost = amount !== null ? ` (about ${formatMoney(amount, symbol!)})` : ''

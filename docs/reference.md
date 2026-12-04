@@ -516,7 +516,7 @@ When the prompt cache goes cold, carrying on in the old session means paying to 
 
 **Where it goes.** Into the project: `<project>/.doggybag/<session id>.md`, plus `.doggybag/latest.md` (always the newest). The folder carries its own `.gitignore` (`*`), so it is never committed whatever your repo's rules are. The newest 10 per project are kept. Set `AGENTARIUM_DOGGYBAG_DIR` to an absolute path to keep them all in one place instead.
 
-**How it times it.** Hooks cannot run on a timer, so on every `Stop` (Claude Code) or `userPromptSubmitted` (Copilot) it starts a small background watcher. The watcher reads the cache clock from the transcript (5 minutes, or 1 hour if the session uses the 1-hour cache) and packs the doggybag 60 seconds before expiry. If you carry on working, the clock moves and the watcher waits for the new deadline. `SessionEnd` stops the watcher and packs one if there is not already a current one.
+**How it times it.** Hooks cannot run on a timer, so on every `Stop` (Claude Code) or `userPromptSubmitted` (Copilot) it starts a small background watcher. The watcher reads the cache clock from the transcript (5 minutes, or 1 hour if the session uses the 1-hour cache) and packs the doggybag 60 seconds before expiry. If you carry on working, the clock moves and the watcher waits for the new deadline. `SessionEnd` stops the watcher and, if there is not already a current note, packs one in the background, so ending a session doesn't wait on it; on `/clear` it packs before answering, because the new session loads the note straight away.
 
 **Ready on your next prompt.** Come back after the cache has expired and type your next prompt: the `UserPromptSubmit` hook makes sure the doggybag is packed (even if the watcher died with a sleeping laptop) and tells you what the cold prompt will cost:
 
@@ -533,7 +533,7 @@ Type `/clear` (or start a new session in the folder) and the `SessionStart` hook
 - `AGENTARIUM_DOGGYBAG_INJECT=0` only tells you a doggybag exists instead of loading it.
 - **Before compaction too.** `/compact` and auto-compact replace the conversation with a summary, and a summary drops file names and decisions. The `PreCompact` hook packs a doggybag first (`reason` `compact` or `auto-compact`), and the `SessionStart` hook that follows compaction loads it back as context, so nothing the summary left out is lost. It prints nothing at `PreCompact`: Claude Code would read it as compaction instructions.
 - Each one is logged to the `doggybag_events` table.
-- Copilot CLI support is best effort: its hook payload and transcript format are less documented, so the digest may be thinner.
+- Copilot CLI support is best effort: its hook payload and transcript format are less documented, so the digest may be thinner. On Copilot it reads the session's own events (`~/.copilot/session-state/<session id>/events.jsonl`), never the whole folder, so a long history of sessions doesn't slow every prompt down.
 
 ---
 
