@@ -216,7 +216,7 @@ agentarium/
 │   ├── waffle.ts                   output spend: replies, tool input, thinking; long replies, recaps, rewrites
 │   ├── coldsnap.ts                 prompt-cache rebuilds: breaks, model switches, prefix changes, 1-hour what-if
 │   ├── parrot.ts                   repeated rules, corrections and prompts (prompt hook, hashes only) and report
-│   ├── allyoucaneat.ts             plan fit: API-priced spend vs pay-as-you-go, Pro and Max
+│   ├── allyoucaneat.ts             plan fit: API-priced spend vs pay-as-you-go, Pro and Max; a spend cap on Enterprise
 │   ├── fishingrod.ts               lists the lessons behind the notices and shows one in full
 │   ├── cachebuster.ts              prefix-edit guard (pre-edit hook) and session replay
 │   ├── toomanycooks.ts             subagent guard (pre-tool hook), SubagentStop cost record and report
@@ -228,7 +228,7 @@ agentarium/
 │   └── update_prices.ts            refreshes data/model-prices.json from Claude's pricing page
 ├── data/model-prices.json          Claude prices per model (Haiku 3.5 to Fable 5.2), updated weekly
 ├── data/providers.json             equivalent offerings across providers (bazaar, crystal-ball)
-├── data/plans.json                 Claude subscription plans and list prices (all-you-can-eat)
+├── data/plans.json                 Claude plans and list prices, Enterprise included (all-you-can-eat)
 ├── dashboard/index.html            the dashboard page
 ├── dashboard/copilot.html          the small Copilot window (/copilot)
 ├── dashboard/favicon.svg           the icon both pages show in the browser tab

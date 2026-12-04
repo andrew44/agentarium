@@ -132,7 +132,7 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 | `AGENTARIUM_PARROT_MIN` | `3` | Different sessions a phrase must appear in before parrot mentions it (2 to 50). |
 | `AGENTARIUM_FISHINGROD` | `on` | Lessons in the notices (hold-up, ballast, parrot, haggle, sommelier, doggybag, budget): `on` (the why and what to do next time, then a one-line pointer), `always` (the full lesson every time) or `off`. |
 | `AGENTARIUM_FISHINGROD_TIMES` | `3` | How many times each lesson is shown in full before it shrinks to a pointer (at most once per session; 0 to 100). |
-| `AGENTARIUM_PLAN` | (none) | Your Claude plan for all-you-can-eat: `api` (pay-as-you-go), `pro`, `max5`, `max20`, or an id you added in `~/.agentarium/plans.json`. |
+| `AGENTARIUM_PLAN` | (none) | Your Claude plan for all-you-can-eat: `api` (pay-as-you-go), `pro`, `max5`, `max20`, `enterprise`, or an id you added in `~/.agentarium/plans.json`. On `api` and `enterprise` it also suggests a monthly spend cap. |
 
 ### Intelligence engine
 
