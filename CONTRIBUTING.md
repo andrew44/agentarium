@@ -159,6 +159,8 @@ defineMod({
 
 A handler that throws is logged and skipped; the other mods still run and the hook still exits 0. That is the controller's job, so a handler needs no `try` of its own unless it can do something useful with the error.
 
+A handler has a time limit, per event (`STEP_LIMITS` in `agentarium/core/limits.ts`: 3 seconds on a tool call, 5 on a prompt). One still waiting at its limit is left behind and its decisions dropped, so save what matters before a network call, as till saves its keyword label before asking an LLM. A subscription that needs longer declares `limitMs`, and `timeout` (seconds) when the hook itself needs longer than the event's.
+
 ## Add a platform
 
 1. **An adapter**, `agentarium/adapters/<platform>.ts`, extending `PlatformAdapter`:

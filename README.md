@@ -253,6 +253,7 @@ Every automatic helper has a switch, and every switch is an environment variable
 | 🍷 sommelier, your eval set | `AGENTARIUM_SOMMELIER_EVAL` | `hash` (keep each miss as a labelled case: hash and score) · `text` (the wording too) · `off` |
 | 🎛️ the controller | `AGENTARIUM_CONTROLLER_SKIP` | none · a list of prompt-time helpers to leave out, e.g. `parrot,blinkers` |
 | 🎛️ the controller, timing | `AGENTARIUM_CONTROLLER_TIMING` | `on` (time each prompt-time helper; `agentarium doctor` flags one that slows every prompt) · `off` |
+| 🎛️ the controller, step limit | `AGENTARIUM_CONTROLLER_STEP_MS` | per event (3 s on a tool call, 5 s on a prompt, 20 s at turn end) · milliseconds for every step · `0` (no limit) |
 | 🐙 Copilot allowance | `AGENTARIUM_COPILOT_ALLOWANCE` | not set · your monthly premium requests (e.g. `300`); `AGENTARIUM_COPILOT_MULTIPLIERS` per model (e.g. `claude-haiku-4.5=0.33,gpt-4.1=0`), `AGENTARIUM_COPILOT_MULTIPLIER` for the rest |
 | 🐙 Copilot allowance guard | `AGENTARIUM_PREMIUM` | `block` (pause the prompt once the allowance is used up, as soon as Copilot honours prompt-hook output; until then it only records) · `warn` · `off` |
 | 💳 budget | `AGENTARIUM_BUDGET_MODE` | `block` (pause at 100%) · `warn` (notices only) · `off`. Does nothing until you set `AGENTARIUM_BUDGET_DAILY`, `AGENTARIUM_BUDGET_SESSION` or `AGENTARIUM_BUDGET_MONTHLY` (an allowance spread over the working days left). |

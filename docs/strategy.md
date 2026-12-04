@@ -152,6 +152,7 @@ what the assistant can report, never a second implementation.
 | ✅ | **Settings checked, hook time shown.** Every `AGENTARIUM_*` setting is declared; `agentarium doctor` and `agentarium mods check` name a bad value or a name nothing reads (with the one it probably meant). The dashboard's Hook overhead panel shows each event's median time and the step that costs most. | `core/settings.ts`, `hookTimes` |
 | ✅ | **Run, then trim.** colander strains the output of a successful test run, build, lint or install before the model reads it (passing tests, progress bars and install chatter out; summaries, warnings and failures in), and saves the full output for the agent to grep. No retry, unlike a deny. The first helper to rewrite a tool's result, on Claude Code (`updatedToolOutput`) and Copilot CLI (`modifiedResult`). | `colander.ts`, `engine/colander.ts`, `replaceOutput` |
 | ✅ | **A prompt judged before it is sent.** rate-my-prompt (alias judge) scores a prompt out of 10 on five cost criteria and suggests a tighter one. | `ratemyprompt.ts`, `engine/promptscore.ts` |
+| ✅ | **Per-step time limits.** A helper still waiting at its limit (3 s on a tool call, 5 s on a prompt, 20 s at turn end) is left behind with its decisions dropped, and the helpers not started by 2 s before the hook timeout are skipped, so a slow one never costs a guard its deny. `doctor` and the dashboard count each helper's timeouts. | `core/limits.ts`, `AGENTARIUM_CONTROLLER_STEP_MS` |
 
 ### Next, in order
 

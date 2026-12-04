@@ -22,6 +22,7 @@ export const SHARED_SETTINGS: readonly SettingSpec[] = [
   { env: 'AGENTARIUM_CONTROLLER_SKIP', about: 'helpers the controller leaves out (comma-separated)', default: '' },
   { env: 'AGENTARIUM_CONTROLLER_TIMING', about: "record each step's time", default: 'on', values: ['on', 'off'] },
   { env: 'AGENTARIUM_CONTROLLER_SLOW_MS', about: 'a step at least this slow is flagged', default: '150', number: { min: 1 } },
+  { env: 'AGENTARIUM_CONTROLLER_STEP_MS', about: 'the longest the controller waits for one step, in ms (0: no limit)', default: '', number: { min: 0 } },
   { env: 'AGENTARIUM_COMPILE_CACHE', about: 'reuse compiled TypeScript between hook runs', default: 'on', values: ['on', 'off'] },
 ]
 

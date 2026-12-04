@@ -119,6 +119,9 @@ export type Subscription = {
   process?: string
   /** Seconds the platform should allow, when more than the event's default. */
   timeout?: number
+  /** Milliseconds this step may take before the controller stops waiting for it, when the event's
+   *  default (core/limits.ts STEP_LIMITS) doesn't suit it. */
+  limitMs?: number
   /** A prompt handler that can pause the prompt (for `controller.ts explain` and the docs). */
   pauses?: boolean
 }

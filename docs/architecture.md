@@ -29,11 +29,11 @@ Every entry in every hook file runs one command: `controller.ts <event> <platfor
 
 1. reads the payload once and translates it once, through the platform's adapter, into a `HookInput`: the session, the tool call normalised (`kind`, `path`, `command`), the prompt, the transcript and the raw payload;
 2. asks the catalogue (`scripts/mods.ts`) which mods subscribe to that event on that platform, in order, skipping one that is switched off (its code isn't even loaded), needs a capability the platform lacks, or doesn't match the call (`kinds: ['shell']`, `match: 'Agent|Task'`);
-3. runs each handler in turn, in this one process, each with a `HookContext` (the adapter, the database, a logger, its own validated settings, the event tables, and other mods' `api` through `ctx.use`);
+3. runs each handler in turn, in this one process, each with a `HookContext` (the adapter, the database, a logger, its own validated settings, the event tables, and other mods' `api` through `ctx.use`), and stops waiting for one at its time limit (`agentarium/core/limits.ts`), so the platform's hook timeout never takes every decision with it;
 4. renders every decision as one output in the platform's shape (`agentarium/core/hook.ts`): the strongest control decision wins (interrupt, block, deny, ask), notices are joined into one message and notes for the model into one block, and only the first rewrite of a tool result counts. On a prompt the first pause decides alone and later mods don't run;
-5. records each step's time in `controller_events`, by platform and event, for `agentarium doctor` and the dashboard.
+5. records each step's time in `controller_events`, by platform and event, and whether it timed out, for `agentarium doctor` and the dashboard.
 
-A handler that throws is logged and skipped; the rest still run and the hook still exits 0. Several guards reading the same transcript tail parse it once (`trace.parse` keeps it for the run).
+A handler that throws is logged and skipped; the rest still run and the hook still exits 0. A handler still waiting at its limit (3 seconds on a tool call, 5 on a prompt, 20 at turn end) is left behind with its decisions dropped, and the controller exits once it has answered; once the hook timeout is 2 seconds away, the handlers not yet started are skipped. Several guards reading the same transcript tail parse it once (`trace.parse` keeps it for the run).
 
 | Event | Claude Code | Copilot CLI | VS Code |
 |---|---|---|---|
@@ -150,8 +150,9 @@ agentarium/
 ├── agentarium/
 │   ├── core/                       the hook and mod runtime, platform-free: types.ts (HookEvent, HookInput,
 │   │                               HookContext, Decision, ModDefinition), hook.ts (payload in, output out),
-│   │                               dispatch.ts (one process per event), mod.ts (validation, order, steps),
-│   │                               settings.ts (declared settings, checked), log.ts (never stdout)
+│   │                               dispatch.ts (one process per event), limits.ts (how long a step may take),
+│   │                               mod.ts (validation, order, steps), settings.ts (declared settings,
+│   │                               checked), log.ts (never stdout)
 │   ├── engine/                     shared logic: classifier.ts, llm.ts, store.ts, session.ts, evidence.ts,
 │   │                               pricing.ts, currency.ts, diet.ts, colander.ts (what to keep of a
 │   │                               command's output), budget.ts, events.ts, backup.ts (a copy of the
