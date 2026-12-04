@@ -25,18 +25,32 @@
 import { loadSettings } from '../agentarium/config.ts'
 import type { HookHandler } from '../agentarium/core/index.ts'
 import * as session from '../agentarium/engine/session.ts'
+import * as store from '../agentarium/engine/store.ts'
 import { report } from '../agentarium/platform/registry.ts'
-import { TelemetryEngine } from '../agentarium/services/index.ts'
+// telemetry alone, not all five services: till runs first, so every prompt waits for what it loads
+import * as TelemetryEngine from '../agentarium/services/telemetry.ts'
 import { isMain } from '../agentarium/util.ts'
 import { hook } from './mods.ts'
 
-/** The three recording modes. Every run also hands the event to the TelemetryEngine. */
+/** The three recording modes. Every run also hands the event to the TelemetryEngine. One connection does both,
+ *  and a prompt or a tool call is one commit: each commit waits for the disk several times, on every prompt. */
 const recorder = (mode: 'prompt' | 'tool' | 'finalize'): HookHandler => async (input, ctx) => {
   const settings = loadSettings()
-  if (mode === 'finalize') await session.finalize(ctx.adapter, input.payload, settings)
-  else if (mode === 'tool') session.recordTool(ctx.adapter, input.payload, settings)
-  else session.recordPrompt(ctx.adapter, input.payload, settings)
-  TelemetryEngine.ingest(ctx.adapter, input.payload, mode, settings.dbPath)     // the shared event, for every platform
+  const db = store.connect(settings.dbPath)
+  try {
+    if (mode === 'finalize') {
+      await session.finalize(ctx.adapter, input.payload, settings, db)        // not one transaction: it may call an LLM
+      TelemetryEngine.ingest(ctx.adapter, input.payload, mode, settings.dbPath, db)
+    } else {
+      db.transaction(() => {
+        if (mode === 'tool') session.recordTool(ctx.adapter, input.payload, settings, db)
+        else session.recordPrompt(ctx.adapter, input.payload, settings, db)
+        TelemetryEngine.ingest(ctx.adapter, input.payload, mode, settings.dbPath, db)   // the shared event, for every platform
+      })
+    }
+  } finally {
+    db.close()
+  }
 }
 
 export const hooks = { prompt: recorder('prompt'), tool: recorder('tool'), finalize: recorder('finalize') }

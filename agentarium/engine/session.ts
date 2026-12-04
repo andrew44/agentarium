@@ -21,11 +21,21 @@ import * as llm from './llm.ts'
 import { sessionCostUsd } from './pricing.ts'
 import * as store from './store.ts'
 
-export function recordPrompt(adapter: PlatformAdapter, payload: Obj, s: Settings): SessionEvidence {
-  const ev = adapter.promptEvidence(payload)
-  const prompts = ev.prompts.length ? ev.prompts : [prompt('')]
+/** Run `fn` on `open` (left open), or on a new connection to s.dbPath, closed after. Synchronous `fn` only. */
+function use<T>(s: Settings, open: Db | undefined, fn: (db: Db) => T): T {
+  if (open) return fn(open)
   const db = store.connect(s.dbPath)
   try {
+    return fn(db)
+  } finally {
+    db.close()
+  }
+}
+
+export function recordPrompt(adapter: PlatformAdapter, payload: Obj, s: Settings, open?: Db): SessionEvidence {
+  const ev = adapter.promptEvidence(payload)
+  const prompts = ev.prompts.length ? ev.prompts : [prompt('')]
+  return use(s, open, (db) => {
     db.transaction(() => {
       for (const p of prompts) {
         const [o, c, lab] = classifyPrompt(p)
@@ -34,33 +44,26 @@ export function recordPrompt(adapter: PlatformAdapter, payload: Obj, s: Settings
       }
       store.setBilling(db, ev.sessionId, adapter.billingModel)
     })
-  } finally {
-    db.close()
-  }
-  return ev
+    return ev
+  })
 }
 
-export function recordTool(adapter: PlatformAdapter, payload: Obj, s: Settings): void {
+export function recordTool(adapter: PlatformAdapter, payload: Obj, s: Settings, open?: Db): void {
   if (!adapter.supports(Capability.TOOL_EVENTS)) return
   const call = adapter.toolCall(payload)
   if (call === null) return
   const sid = adapter.sessionId(payload)
   const [o, c] = scoreTool(call)
-  const db = store.connect(s.dbPath)
-  try {
-    db.transaction(() => {
-      store.addToolEvent(db, sid, call.name, call.kind, call.skill, o, c)
-      store.upsert(db, sid, adapter.name, payload.cwd ?? null, o, c, 0, false, labelFor)
-      store.setBilling(db, sid, adapter.billingModel)
-    })
-  } finally {
-    db.close()
-  }
+  use(s, open, (db) => db.transaction(() => {
+    store.addToolEvent(db, sid, call.name, call.kind, call.skill, o, c)
+    store.upsert(db, sid, adapter.name, payload.cwd ?? null, o, c, 0, false, labelFor)
+    store.setBilling(db, sid, adapter.billingModel)
+  }))
 }
 
-export async function finalize(adapter: PlatformAdapter, payload: Obj, s: Settings): Promise<void> {
+export async function finalize(adapter: PlatformAdapter, payload: Obj, s: Settings, open?: Db): Promise<void> {
   const ev = adapter.supports(Capability.TRANSCRIPT) ? adapter.sessionEvidence(payload) : null
-  const db = store.connect(s.dbPath)
+  const db = open ?? store.connect(s.dbPath)
   try {
     if (ev !== null) {
       await finalizeReplay(db, adapter, ev, s)
@@ -74,7 +77,7 @@ export async function finalize(adapter: PlatformAdapter, payload: Obj, s: Settin
       await finalizeEvents(db, adapter, adapter.baseEvidence(payload, 'finalize'), s)
     }
   } finally {
-    db.close()
+    if (!open) db.close()
   }
 }
 
