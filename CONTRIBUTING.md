@@ -46,6 +46,7 @@ platform hook  ->  scripts/run.sh  ->  scripts/launch.mjs  ->  scripts/controlle
 - **`scripts/mods.ts`** is the catalogue: every helper that answers a hook, its settings, dependencies, tables and the events it subscribes to on each platform. The hook files are generated from it.
 - **`scripts/<id>.ts`** is a mod's code: its handlers as `export const hooks`, and its command-line commands.
 - **`agentarium/engine/`** and **`agentarium/services/`** hold the logic every mod shares. A rule two mods need lives there, never in both.
+- **`scripts/statusline.ts`** is installed as one file outside the plugin, which `scripts/bundle.ts` builds from it and the agentarium modules it imports. Those modules import only each other and Node built-ins, and export declarations or a list (no `export default`, `export ... from` or `export let`). `npm test` builds the status line and fails on anything the bundler can't inline.
 
 [Architecture](docs/architecture.md) has the detail and the diagrams.
 
@@ -157,6 +158,8 @@ defineMod({
 - **`init` and `cleanup`** exports run once around a hook run, `cleanup` even when a handler threw.
 
 A handler that throws is logged and skipped; the other mods still run and the hook still exits 0. That is the controller's job, so a handler needs no `try` of its own unless it can do something useful with the error.
+
+A handler has a time limit, per event (`STEP_LIMITS` in `agentarium/core/limits.ts`: 3 seconds on a tool call, 5 on a prompt). One still waiting at its limit is left behind and its decisions dropped, so save what matters before a network call, as till saves its keyword label before asking an LLM. A subscription that needs longer declares `limitMs`, and `timeout` (seconds) when the hook itself needs longer than the event's.
 
 ## Add a platform
 

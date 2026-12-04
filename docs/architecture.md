@@ -29,11 +29,11 @@ Every entry in every hook file runs one command: `controller.ts <event> <platfor
 
 1. reads the payload once and translates it once, through the platform's adapter, into a `HookInput`: the session, the tool call normalised (`kind`, `path`, `command`), the prompt, the transcript and the raw payload;
 2. asks the catalogue (`scripts/mods.ts`) which mods subscribe to that event on that platform, in order, skipping one that is switched off (its code isn't even loaded), needs a capability the platform lacks, or doesn't match the call (`kinds: ['shell']`, `match: 'Agent|Task'`);
-3. runs each handler in turn, in this one process, each with a `HookContext` (the adapter, the database, a logger, its own validated settings, the event tables, and other mods' `api` through `ctx.use`);
+3. runs each handler in turn, in this one process, each with a `HookContext` (the adapter, the database, a logger, its own validated settings, the event tables, and other mods' `api` through `ctx.use`), and stops waiting for one at its time limit (`agentarium/core/limits.ts`), so the platform's hook timeout never takes every decision with it;
 4. renders every decision as one output in the platform's shape (`agentarium/core/hook.ts`): the strongest control decision wins (interrupt, block, deny, ask), notices are joined into one message and notes for the model into one block, and only the first rewrite of a tool result counts. On a prompt the first pause decides alone and later mods don't run;
-5. records each step's time in `controller_events`, by platform and event, for `agentarium doctor` and the dashboard.
+5. records each step's time in `controller_events`, by platform and event, and whether it timed out, for `agentarium doctor` and the dashboard.
 
-A handler that throws is logged and skipped; the rest still run and the hook still exits 0. Several guards reading the same transcript tail parse it once (`trace.parse` keeps it for the run).
+A handler that throws is logged and skipped; the rest still run and the hook still exits 0. A handler still waiting at its limit (3 seconds on a tool call, 5 on a prompt, 20 at turn end) is left behind with its decisions dropped, and the controller exits once it has answered; once the hook timeout is 2 seconds away, the handlers not yet started are skipped. Several guards reading the same transcript tail parse it once (`trace.parse` keeps it for the run).
 
 | Event | Claude Code | Copilot CLI | VS Code |
 |---|---|---|---|
@@ -53,7 +53,7 @@ An event a platform doesn't have is never simulated: the mods that want it simpl
 
 Each helper that answers a hook is a mod, declared once in `scripts/mods.ts` (`agentarium/core/types.ts` `ModDefinition`): its id (the script, table and setting stem), name, summary, version, the settings it reads (with their values or bounds and defaults), the mods it depends on, the tables it writes, and its subscriptions: event, handler, platforms, filters and order. Its code is `scripts/<id>.ts`, which exports its handlers as `hooks` and, optionally, an `api` for other mods and `init` and `cleanup` for a hook run.
 
-- **The hook files are generated** from the catalogue (`node scripts/build.ts hooks`): one controller entry per event per platform, with a Claude Code matcher only where every mod on the event has one. CI and the tests fail when a file is out of date. `statusline.ts` is the one helper that runs in a process of its own (`process: '--message'`): it must stay a single self-contained file.
+- **The hook files are generated** from the catalogue (`node scripts/build.ts hooks`): one controller entry per event per platform, with a Claude Code matcher only where every mod on the event has one. CI and the tests fail when a file is out of date. `statusline.ts` is the one helper that runs in a process of its own (`process: '--message'`): it has no mod handlers.
 - **Mods don't import each other's hook code.** A mod that needs another's functions lists it in `dependsOn` and calls `ctx.use(id)`; haggle reaches sommelier's scorer that way, so a tool call doesn't load sommelier.
 - **Settings are declared and checked.** `agentarium doctor` and `agentarium mods check` name a value a setting doesn't take and a name nothing reads, with the one it probably meant.
 - **`agentarium mods`** lists every mod with its events and platforms.
@@ -95,7 +95,7 @@ flowchart LR
 
 Everything is TypeScript, compiled by Node.js itself (22.18+ strips the types) and cached by the launcher; SQLite comes from Node's built-in `node:sqlite`. There are no runtime packages at all: TypeScript and `@types/node` are dev dependencies, used only to type-check (`npm run typecheck`). `npm run build` compiles every file the way the launcher does and checks the hook files; `node scripts/build.ts --out dist` writes the tree as plain JavaScript.
 
-The older tools (status line, sommelier, doggybag, coach) are still standalone scripts; the status line must stay a single file because `--install` copies it to `~/.agentarium/statusline.mts` (and the plugin's `statusline.ts --sync` SessionStart hook refreshes that copy after each plugin update). agentarium's [mod](https://code.claude.com/docs/en/plugins/mods/interface) draws the status line's numbers (`statusline.ts --json`) as its row in the band, the strip above the prompt box, in the desktop app and VS Code, where there is no status line (`hooks/band.tsx`). Its pane (`hooks/pane.tsx`) draws the same numbers beside the transcript, in tabs, with the advice in full. Copilot runs no mods, so its numbers are drawn elsewhere from `statusline.ts --copilot --json`: a VS Code extension (`vscode/extension.js`) puts it in the status bar, and the dashboard server's `/copilot` page (`dashboard/copilot.html`) is a small window for the Copilot app. The extension is plain JavaScript because VS Code loads it with its own Electron build of Node.js, which can't be counted on to strip types; it only draws. A plugin has one hooks module, so `band.tsx` is it and calls the pane's `registerPane` and `startPane`; `hooks/lens.ts` holds the helpers both draw with (the cache timer, the budget's words, the pictures). Their tests (`tests/band.test.tsx`, `tests/pane.test.tsx`) run with `claude plugin test .`.
+The older tools (status line, sommelier, doggybag, coach) are still standalone scripts. The status line is installed as one file, `~/.agentarium/statusline.mts`, so it keeps working when the plugin moves or updates: `--install` builds it from `statusline.ts` and the engine modules it imports (`scripts/bundle.ts` puts each module in a scope of its own inside the file), and the plugin's `statusline.ts --sync` SessionStart hook rebuilds it after each plugin update. The engine's currency, prices, allowance calendar and Copilot multipliers are the status line's too, with no copies to keep in step. agentarium's [mod](https://code.claude.com/docs/en/plugins/mods/interface) draws the status line's numbers (`statusline.ts --json`) as its row in the band, the strip above the prompt box, in the desktop app and VS Code, where there is no status line (`hooks/band.tsx`). Its pane (`hooks/pane.tsx`) draws the same numbers beside the transcript, in tabs, with the advice in full. Copilot runs no mods, so its numbers are drawn elsewhere from `statusline.ts --copilot --json`: a VS Code extension (`vscode/extension.js`) puts it in the status bar, and the dashboard server's `/copilot` page (`dashboard/copilot.html`) is a small window for the Copilot app. The extension is plain JavaScript because VS Code loads it with its own Electron build of Node.js, which can't be counted on to strip types; it only draws. A plugin has one hooks module, so `band.tsx` is it and calls the pane's `registerPane` and `startPane`; `hooks/lens.ts` holds the helpers both draw with (the cache timer, the budget's words, the pictures). Their tests (`tests/band.test.tsx`, `tests/pane.test.tsx`) run with `claude plugin test .`.
 
 ## Handy commands
 
@@ -150,8 +150,9 @@ agentarium/
 ├── agentarium/
 │   ├── core/                       the hook and mod runtime, platform-free: types.ts (HookEvent, HookInput,
 │   │                               HookContext, Decision, ModDefinition), hook.ts (payload in, output out),
-│   │                               dispatch.ts (one process per event), mod.ts (validation, order, steps),
-│   │                               settings.ts (declared settings, checked), log.ts (never stdout)
+│   │                               dispatch.ts (one process per event), limits.ts (how long a step may take),
+│   │                               mod.ts (validation, order, steps), settings.ts (declared settings,
+│   │                               checked), log.ts (never stdout)
 │   ├── engine/                     shared logic: classifier.ts, llm.ts, store.ts, session.ts, evidence.ts,
 │   │                               pricing.ts, currency.ts, diet.ts, colander.ts (what to keep of a
 │   │                               command's output), budget.ts, events.ts, backup.ts (a copy of the
@@ -180,6 +181,7 @@ agentarium/
 │   ├── controller.ts               the hook command for every event: runs the mods subscribed to it, one output
 │   ├── mods.ts                     the mod catalogue: every hooked helper, its settings and subscriptions
 │   ├── build.ts                    compile check, the hook files from the catalogue, the status line picture
+│   ├── bundle.ts                   one file from a script and the agentarium modules it imports (the installed status line)
 │   ├── lint.ts                     the house rules, settings, skill frontmatter and the catalogue, checked
 │   ├── till.ts                     the OPEX/CAPEX recorder (calls the engine)
 │   ├── sommelier.ts                model router: complexity tiers; hook (subagent) or local proxy

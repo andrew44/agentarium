@@ -26,7 +26,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
-import { HOOK_EVENTS, stepsFor, type HookEvent, type ModDefinition, type Platform } from '../agentarium/core/index.ts'
+import { HOOK_EVENTS, hookTimeout, stepsFor, type ModDefinition, type Platform } from '../agentarium/core/index.ts'
 import type { ToolKind } from '../agentarium/engine/evidence.ts'
 import { getAdapter } from '../agentarium/platform/registry.ts'
 import { isMain, type Obj } from '../agentarium/util.ts'
@@ -35,11 +35,6 @@ import { MODS } from './mods.ts'
 export const ROOT = join(import.meta.dirname, '..')
 
 // ---- hook files ---------------------------------------------------------------------------------
-
-/** Seconds each event's controller run may take. One process now runs what were several in parallel,
- *  so the events with transcript work (turn end, session end) get room for all of it. */
-export const TIMEOUTS: Record<HookEvent, number> = { session_start: 30, prompt: 30, tool_call: 15, tool_result: 15, subagent_end: 20,
-  compact: 20, notification: 10, turn_end: 60, session_end: 60 }
 
 /** The node launch for PowerShell: the cached Node.js path, else `node` on PATH. */
 const PS_NODE = '$n = Get-Content "$HOME/.agentarium/node" -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $n) { $n = "node" }; ' +
@@ -59,10 +54,10 @@ export function entries(platform: Platform, mods: readonly ModDefinition[] = MOD
     const list: Entry[] = []
     if (inProcess.length) {
       list.push({ command: `controller.ts ${event} ${platform}`, matcher: matcher(platform, inProcess.map((s) => s.sub)),
-        timeout: Math.max(TIMEOUTS[event], ...inProcess.map((s) => s.sub.timeout ?? 0)) })
+        timeout: hookTimeout(event, inProcess.map((s) => s.sub)) })
     }
     for (const s of all.filter((x) => x.sub.process)) {
-      list.push({ command: `${s.mod.id}.ts ${s.sub.process}`, matcher: matcher(platform, [s.sub]), timeout: s.sub.timeout ?? 10 })
+      list.push({ command: `${s.mod.id}.ts ${s.sub.process}`, matcher: matcher(platform, [s.sub]), timeout: hookTimeout(event, [s.sub]) })
     }
     if (list.length) out.push([adapter.nativeEvents[event]!, list])
   }
