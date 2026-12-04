@@ -1,6 +1,6 @@
 {
   "name": "agentarium",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "agentarium is a suite of hooks, tools and skills that help you make decisions on what you're about to pay, in Claude Code and GitHub Copilot. sommelier routes each prompt to the model it needs; guards stop floods, loops, scope creep and cache-busting edits before they cost anything; colander strains test and build output; the band, pane and status line show what the next steps will cost; and bang-for-buck, sherlock and taste-test prove the saving held up. One hook process per event, local only, Node built-ins only.",
   "author": {
     "name": "andrew44",
