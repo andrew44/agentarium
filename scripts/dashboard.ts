@@ -180,7 +180,7 @@ export function hookTimes(dbPath: string): Obj[] {
   const out: Obj[] = []
   for (const total of rows.filter((r) => r.step === 'total')) {
     const steps = rows.filter((r) => r.step !== 'total' && r.source === total.source && r.event === total.event)
-      .sort((a, b) => b.median - a.median).map((r) => ({ step: r.step, ms: Math.round(r.median * 10) / 10, slow: r.slow }))
+      .sort((a, b) => b.median - a.median).map((r) => ({ step: r.step, ms: Math.round(r.median * 10) / 10, slow: r.slow, timed_out: r.timedOut }))
     out.push({ source: total.source, event: total.event, runs: total.prompts, ms: Math.round(total.median * 10) / 10,
       p90: Math.round(total.p90 * 10) / 10, steps })
   }

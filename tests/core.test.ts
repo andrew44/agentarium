@@ -1,13 +1,14 @@
 /** The hook and mod runtime (agentarium/core): translation, decisions, the dispatcher, mods, settings. */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 
 import { runScript, useTemp, withEnv } from './helpers.ts'
 import {
-  checkSettings, defineMod, dispatch, hookInput, HOOK_EVENTS, mergeOutputs, ordered, render, settingProblem, settingValue,
-  stepsFor, validate, type Decision, type HookHandler, type ModDefinition, type ModModule,
+  checkSettings, defineMod, dispatch, hookInput, HOOK_EVENTS, hookTimeout, mergeOutputs, ordered, render, settingProblem, settingValue,
+  stepLimit, STEP_LIMITS, stepsFor, validate, within, type Decision, type HookHandler, type ModDefinition, type ModModule,
 } from '../agentarium/core/index.ts'
 import { getAdapter } from '../agentarium/platform/registry.ts'
 import { logErr } from '../agentarium/util.ts'
@@ -200,6 +201,102 @@ describe('dispatch: one process runs every mod on an event', () => {
     assert.deepEqual(t.rows('SELECT DISTINCT event, source FROM controller_events'), [{ event: 'tool_call', source: 'claude-code' }])
     const { latency } = await import('../scripts/controller.ts')
     assert.deepEqual(latency(t.db).map((r) => [r.event, r.step]), [['tool_call', m.id], ['tool_call', 'total']])
+  })
+})
+
+describe('time limits: one slow step never costs the others their answer', () => {
+  const wait = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(resolve, ms, value))
+  const guard = (fn: HookHandler, order: number, limitMs?: number) =>
+    mod({ g: fn }, { hooks: [{ event: 'tool_call', run: 'g', platforms: ['claude-code'], order, ...(limitMs ? { limitMs } : {}) }] })
+
+  test('a step still waiting at its limit is left behind and its decisions dropped; the next one still answers', async (c) => {
+    const t = useTemp(c)
+    const slow = guard(() => wait(300, { action: 'deny', message: 'too late' }), 1, 40)
+    const quick = guard(() => ({ action: 'deny', message: 'in time' }), 2)
+    const t0 = performance.now()
+    const d = await withEnv({ AGENTARIUM_DB: t.db }, () => dispatch('tool_call', 'claude-code', claudeTool('Bash'), [slow, quick], { record: false }))
+    assert.ok(performance.now() - t0 < 250, 'it did not wait for the slow step')
+    assert.equal(d.output?.hookSpecificOutput.permissionDecision, 'deny')
+    assert.equal(d.output?.hookSpecificOutput.permissionDecisionReason, 'in time')
+    const r = d.results.find((x) => x.mod === slow.id)!
+    assert.deepEqual([r.timedOut, r.decisions, r.error, d.abandoned], [true, [], 'timed out after 40 ms', 1])
+    assert.match(readFileSync(t.db + '.err', 'utf8'), /still running after 40 ms, left behind/)
+  })
+
+  test('a step that never waits finishes and keeps its decisions; it is logged as over its limit', async (c) => {
+    const t = useTemp(c)
+    const busy = guard(() => {
+      const until = performance.now() + 30
+      while (performance.now() < until) { /* a synchronous step can't be interrupted */ }
+      return { action: 'deny', message: 'slow but sure' }
+    }, 1, 5)
+    const d = await withEnv({ AGENTARIUM_DB: t.db }, () => dispatch('tool_call', 'claude-code', claudeTool('Bash'), [busy], { record: false }))
+    assert.equal(d.output?.hookSpecificOutput.permissionDecisionReason, 'slow but sure')
+    assert.deepEqual([d.results[0].timedOut, d.abandoned], [false, 0])
+    assert.match(readFileSync(t.db + '.err', 'utf8'), /took \d+ ms, over its 5 ms limit/)
+  })
+
+  test('past the run deadline the steps not yet started are skipped, and a step never waits beyond it', async (c) => {
+    const t = useTemp(c)
+    const ran: string[] = []
+    const first = guard(async () => { ran.push('first'); return wait(200, null) }, 1)
+    const second = guard(() => { ran.push('second'); return { action: 'deny', message: 'x' } }, 2)
+    const d = await withEnv({ AGENTARIUM_DB: t.db }, () =>
+      dispatch('tool_call', 'claude-code', claudeTool('Bash'), [first, second], { record: false, deadlineMs: 40 }))
+    assert.deepEqual(ran, ['first'])
+    assert.equal(d.results[0].timedOut, true, "the step's 3-second limit is cut to the deadline")
+    assert.deepEqual(d.skipped.map((s) => [s.mod, s.why]), [[second.id, 'past the run deadline']])
+    assert.match(readFileSync(t.db + '.err', 'utf8'), new RegExp(`${second.id} g didn't run`))
+  })
+
+  test('AGENTARIUM_CONTROLLER_STEP_MS sets every limit; 0 waits for every step', async () => {
+    const late = guard(() => wait(60, { action: 'deny', message: 'waited' }), 1, 10_000)
+    const run = () => dispatch('tool_call', 'claude-code', claudeTool('Bash'), [late], { record: false })
+    assert.equal((await withEnv({ AGENTARIUM_CONTROLLER_STEP_MS: '15' }, run)).results[0].timedOut, true)
+    assert.equal((await withEnv({ AGENTARIUM_CONTROLLER_STEP_MS: '0' }, run)).output?.hookSpecificOutput.permissionDecisionReason, 'waited')
+  })
+
+  test("a step's limit: the setting, else its own, else the event's; the hook timeout from the catalogue", () => {
+    const sub = { event: 'turn_end', run: 'x', platforms: ['claude-code'], order: 1 } as const
+    assert.equal(stepLimit('turn_end', sub, {}), STEP_LIMITS.turn_end)
+    assert.equal(stepLimit('turn_end', { ...sub, limitMs: 900 }, {}), 900)
+    assert.equal(stepLimit('turn_end', { ...sub, limitMs: 900 }, { AGENTARIUM_CONTROLLER_STEP_MS: '250' }), 250)
+    assert.equal(stepLimit('turn_end', sub, { AGENTARIUM_CONTROLLER_STEP_MS: '0' }), Infinity)
+    assert.equal(stepLimit('turn_end', sub, { AGENTARIUM_CONTROLLER_STEP_MS: 'soon' }), STEP_LIMITS.turn_end, 'a typo falls back')
+    assert.ok(STEP_LIMITS.turn_end >= 15_000 + 1000, "turn end has room for till's label call (AGENTARIUM_LLM_TIMEOUT is at most 15 s)")
+    assert.equal(hookTimeout('tool_call', [sub]), 15)
+    assert.equal(hookTimeout('tool_call', [{ ...sub, timeout: 40 }]), 40)
+    assert.equal(hookTimeout('turn_end', [{ ...sub, process: '--message' }]), 10, 'a process of its own keeps its own timeout')
+    for (const e of HOOK_EVENTS) assert.ok(STEP_LIMITS[e] < hookTimeout(e, []) * 1000 - 2000, `${e}: a step's limit leaves the others time`)
+    assert.match(validate([defineMod({ id: 'q', summary: 's', load: async () => ({}), hooks: [{ ...sub, limitMs: 0 }] })])[0], /limitMs must be more than 0/)
+  })
+
+  test('within: the value when it comes first, the timeout otherwise, and no limit for Infinity', async () => {
+    assert.equal(await within(wait(5, 'v'), 200), 'v')
+    assert.equal(typeof await within(wait(200, 'v'), 5), 'symbol')
+    assert.equal(await within(wait(5, 'v'), Infinity), 'v')
+  })
+
+  test('a timed-out step is recorded, and doctor names it', async (c) => {
+    const t = useTemp(c)
+    const slow = guard(() => wait(200, null), 1, 10)
+    await withEnv({ AGENTARIUM_DB: t.db }, () => dispatch('tool_call', 'claude-code', claudeTool('Read'), [slow]))
+    assert.deepEqual(t.rows('SELECT step, timed_out FROM controller_events ORDER BY id'), [{ step: slow.id, timed_out: 1 }, { step: 'total', timed_out: 0 }])
+    const { latency, latencyLines } = await import('../scripts/controller.ts')
+    const rows = latency(t.db)
+    assert.equal(rows.find((r) => r.step === slow.id)?.timedOut, 1)
+    assert.match(latencyLines(rows).join('\n'), new RegExp(`${slow.id} .*! timed out 1 of 1`))
+  })
+
+  test('with a step left behind, the controller exits once its output is written', () => {
+    const code = `import { write } from './agentarium/core/dispatch.ts'
+setTimeout(() => {}, 20000)
+await write({ ok: true }, true)`
+    const t0 = Date.now()
+    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', code],
+      { cwd: join(import.meta.dirname, '..'), encoding: 'utf8', timeout: 15_000 })
+    assert.deepEqual([r.status, r.stdout], [0, '{"ok":true}\n'])
+    assert.ok(Date.now() - t0 < 10_000, 'it did not wait for the pending timer')
   })
 })
 
