@@ -180,7 +180,8 @@ export function formatMoney(amount: unknown, symbol: string): string {
 //     .github/workflows/update-prices.yml from Claude's pricing page;
 //  3. then this per-family fallback.
 export const PRICES: Record<string, [number, number]> = {
-  opus: [5.0, 25.0], sonnet: [3.0, 15.0], haiku: [1.0, 5.0], gpt: [2.5, 10.0], gemini: [1.25, 10.0],
+  fable: [8.0, 40.0], mythos: [8.0, 40.0], opus: [5.0, 25.0], sonnet: [3.0, 15.0], haiku: [1.0, 5.0], gpt: [2.5, 10.0],
+  gemini: [1.25, 10.0],
 }
 export const DEFAULT_PRICE: [number, number] = [3.0, 15.0]
 const FAST_MULTIPLIER = 2.0             // usage.speed == "fast": fast mode bills 2x the standard rates

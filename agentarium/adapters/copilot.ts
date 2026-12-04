@@ -159,7 +159,8 @@ export class CopilotAdapter extends PlatformAdapter {
 
   /** postToolUse `modifiedResult`: it must say `resultType: "success"`, or Copilot treats it as a failure. */
   override replaceOutput(payload: Obj, out: ToolOutput): Obj | null {
-    const r = isObj(payload.toolResult) ? payload.toolResult : {}
+    const found = first(payload, ['toolResult', 'tool_result'])     // the spellings toolOutput reads
+    const r = isObj(found) ? found : {}
     const text = out.stderr ? `${out.stdout}\n${out.stderr}` : out.stdout
     return { modifiedResult: { ...r, resultType: 'success', textResultForLlm: text } }
   }

@@ -435,6 +435,15 @@ describe('sommelier proxy: savings, escalation, on/off', () => {
     assert.ok(why.startsWith('escalated'), why)
   })
 
+  test('the sticky context size is read as doctor reads it', async () => {
+    const sticky = (v: string | undefined) => withEnv({ AGENTARIUM_ROUTER_STICKY_TOKENS: v },
+      () => new sommelier.Router(sommelier.loadConfig(), { pressure: () => null }).stickyTokens)
+    assert.equal(await sticky('30,000'), 30_000)        // not 30
+    assert.equal(await sticky('0'), 0)
+    assert.equal(await sticky(undefined), 20_000)
+    assert.equal(await sticky('lots'), 20_000)
+  })
+
   test('on/off edits only the keys sommelier owns', (c) => {
     const t = useTemp(c)
     const f = join(t.home, '.claude', 'settings.json')

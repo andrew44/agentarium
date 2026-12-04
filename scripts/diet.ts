@@ -7,8 +7,9 @@
  * --tail, `git log` with no -n, `cat` of a 2 MB file or `ls -R`. The model then retries with a
  * narrower call. Commands that already pipe, redirect or limit their output are left alone.
  *
- * Post-tool, it records how much each call actually printed, filed under the program's name (shell)
- * or the file's extension (reads): never the command or the output. Once a program has run unfiltered
+ * Post-tool, it records how much each call actually printed, filed under the program's name (shell; the
+ * one that printed, so `cd app && npm test` is npm's) or the file's extension (reads): never the command
+ * or the output. Once a program has run unfiltered
  * at least 5 times here and typically printed more than the size limit, the guard treats it like the
  * built-in rules (`big-by-habit`), so diet learns the commands that flood your own projects.
  *
@@ -86,7 +87,7 @@ export const hooks = { guard, measure }
 function sizes(args: string[]): number {
   const all = learned(defaultDbPath(), 1)
   const rows = Object.entries(all).map(([kind, v]) => ({ kind, runs: v.runs, median_tokens: Math.ceil(v.median / 4),
-    max_tokens: Math.ceil(v.max / 4), flagged: !kind.startsWith('read') && v.runs >= diet.LEARN_MIN_RUNS && v.median >= diet.maxBytes() }))
+    max_tokens: Math.ceil(v.max / 4), flagged: diet.learnable(kind) && v.runs >= diet.LEARN_MIN_RUNS && v.median >= diet.maxBytes() }))
     .sort((a, b) => b.median_tokens - a.median_tokens)
   if (args.includes('--json')) {
     write(JSON.stringify({ kinds: rows }, null, 2))

@@ -32,7 +32,7 @@ describe('pricing', () => {
   test('the engine and the status line agree for every model', () => {
     // statusline.ts keeps its own copy of the lookup (it is installed as a single file).
     const models = Object.keys(JSON.parse(readFileSync(join(ROOT, 'data', 'model-prices.json'), 'utf8')).models)
-    const names = [...models, 'claude-opus-4-1-20250805', 'Opus 5.5', 'claude-opus-5-5[1m]', 'gpt-5', 'mystery',
+    const names = [...models, 'claude-opus-4-1-20250805', 'Opus 5.5', 'claude-opus-5-5[1m]', 'gpt-5', 'mystery', 'claude-fable-5-9',
       'us.anthropic.claude-sonnet-4-5-20250929-v1:0', 'claude-haiku-5-5']
     const cfgs = [{}, { prices: { 'claude-opus-5-5': [3, 15, 0.1], haiku: [1, 2] } }]
     for (const fast of [false, true]) {
@@ -75,6 +75,11 @@ describe('pricing', () => {
   test('fallbacks for unlisted models', () => {
     assert.equal(pricing.ratesFor('gpt-5', {}).input, 2.5)
     assert.equal(pricing.ratesFor('claude-opus-9-9', {}).input, 5.0)      // family fallback
+    // a Fable or Mythos release newer than the price file isn't costed as Sonnet
+    for (const model of ['claude-fable-5-9', 'Mythos 6']) {
+      const { input, output } = pricing.ratesFor(model, {})
+      assert.deepEqual([input, output], [8, 40], model)
+    }
     const r = pricing.ratesFor('mystery', {})
     assert.deepEqual([r.input, r.output], pricing.DEFAULT_PRICE)
   })
@@ -552,9 +557,10 @@ describe('budget', () => {
     })
   })
 
-  test('limit values accept symbols', () => withEnv({ AGENTARIUM_BUDGET_DAILY: '€1,500', AGENTARIUM_BUDGET_SESSION: '$5' }, () => {
+  test('limit values accept symbols', () => withEnv({ AGENTARIUM_BUDGET_DAILY: '€1,500', AGENTARIUM_BUDGET_SESSION: '$5',
+    AGENTARIUM_BUDGET_WARN: '70%' }, () => {
     const lim = budget.loadLimits()
-    assert.deepEqual([lim.daily, lim.session], [1500, 5])
+    assert.deepEqual([lim.daily, lim.session, lim.warnPct], [1500, 5, 70])     // doctor passes 70%, so budget reads it
   }))
 
   test('an old budget table is migrated', (c) => {

@@ -37,6 +37,7 @@ import { withDb, type Db, type Row } from '../agentarium/engine/db.ts'
 import * as store from '../agentarium/engine/store.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { premiumBilled } from '../agentarium/platform/registry.ts'
+import { threshold } from '../agentarium/services/policy.ts'
 import { argValue, isMain, readStdin, type Obj } from '../agentarium/util.ts'
 import { hook } from './mods.ts'
 
@@ -49,10 +50,9 @@ const BIG = ['COMPLEX', 'REASONING']
 
 const mode = () => (process.env.AGENTARIUM_HAGGLE ?? 'quote').trim().toLowerCase()
 
-function envNum(name: string, d: number): number {
-  const v = Number((process.env[name] ?? '').replace(/^[£$€]/, ''))
-  return Number.isFinite(v) && v > 0 ? v : d
-}
+// the bounds declared in scripts/mods.ts: 0 is a real minimum (quote every substantial task)
+const minPrice = () => threshold('AGENTARIUM_HAGGLE_MIN', 0.5, { min: 0 })
+const capTimes = () => threshold('AGENTARIUM_HAGGLE_CAP_X', 2, { min: 1 })
 
 type Ctx = { ctx: number, model: string, offset: number }
 
@@ -109,10 +109,10 @@ const prompt: HookHandler = async (input, ctx) => {
     const c = where(path)
     const { score } = await ctx.use<{ score: Scorer }>('sommelier')
     const e = quote(db, text.replace(PRICE_RE, ''), c, score)
-    const minUsd = envNum('AGENTARIUM_HAGGLE_MIN', 0.5) / rate
+    const minUsd = minPrice() / rate
     if (!price && !BIG.includes(e.tier) && e.mid < minUsd) return
     const explicit = Boolean(price)
-    const cap = explicit ? Number(price![2]) / rate : e.mid * envNum('AGENTARIUM_HAGGLE_CAP_X', 2)
+    const cap = explicit ? Number(price![2]) / rate : e.mid * capTimes()
     const target = Math.min(e.mid, cap)
     contract.start(db, sid, e, target, cap, explicit, path, c.offset)
     const b = e.breakdown
@@ -121,7 +121,7 @@ const prompt: HookHandler = async (input, ctx) => {
     let msg = `haggle: ${e.tier.toLowerCase()} task, quoted ${money(e.mid)} (likely ${range}: input ${money(b.input)}, ` +
       `tools ${money(b.tools)}, output ${money(b.output)}). ${hard ? 'Agreed cap' : 'Cap'} ${money(cap)}.`
     if (explicit && e.mid > cap) msg += ` Your price is under the estimate, so expect to be asked to approve more.`
-    if (!explicit) msg += ` Set your own price with 'haggle £X: ...'.` + lessons.teach(ctx.dbPath, 'big-task', { sessionId: sid, source: ctx.adapter.name })
+    if (!explicit) msg += ` Set your own price with 'haggle ${symbol}X: ...'.` + lessons.teach(ctx.dbPath, 'big-task', { sessionId: sid, source: ctx.adapter.name })
     return [warn(msg), note(
       `Task contract (agentarium haggle): this task is estimated at ${money(e.mid)} (range ${range}); ` +
       `${hard ? 'the user has agreed a hard cap of' : 'the cap is'} ${money(cap)}. Work economically: read only what you need, ` +
@@ -173,12 +173,12 @@ export function decide(db: Db, c: Row, spent: number): Decision | null {
       db.run("UPDATE contracts SET status='capped' WHERE id=?", c.id)
       return { action: 'deny', message: `haggle: the agreed cap of ${money(cap)} for this task has been reached (${money(spent)} spent). ` +
         'Stop now and make no more tool calls. Tell the user what is done, what is left and roughly what finishing would cost, ' +
-        "and ask them to approve more spend (they reply 'haggle +£X' or 'approve')." }
+        `and ask them to approve more spend (they reply 'haggle +${symbol}X' or 'approve').` }
     }
     if (warned & 2) return null
     db.run('UPDATE contracts SET warned=? WHERE id=?', warned | 2, c.id)
     return { action: 'warn', message: `haggle: this task has cost ${money(spent)}, past its ${money(cap)} cap. ` +
-      "Interrupt it if it isn't worth more (use 'haggle £X: ...' next time to have the agent stop and ask)." }
+      `Interrupt it if it isn't worth more (use 'haggle ${symbol}X: ...' next time to have the agent stop and ask).` }
   }
   if (spent >= target && !(warned & 1)) {
     db.run('UPDATE contracts SET warned=? WHERE id=?', warned | 1, c.id)

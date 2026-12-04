@@ -12,6 +12,7 @@ import * as springclean from '../scripts/springclean.ts'
 import * as tastetest from '../scripts/tastetest.ts'
 import * as waistline from '../scripts/waistline.ts'
 import * as contract from '../agentarium/engine/contract.ts'
+import { Db } from '../agentarium/engine/db.ts'
 import { investigate } from '../agentarium/engine/forensics.ts'
 import * as ledger from '../agentarium/engine/ledger.ts'
 import { detect } from '../agentarium/engine/loops.ts'
@@ -344,6 +345,19 @@ describe('groundhog', () => {
     assert.match(out.permissionDecisionReason, /^groundhog: this is call number 3 in a row to bash with exactly the same input\./)
   })
 
+  test('copilot: the call log keeps the last 5,000 calls, not every call ever made', (c) => {
+    const t = useTemp(c)
+    const payload = { sessionId: 'cp', toolName: 'bash', toolArgs: JSON.stringify({ command: 'npm test' }) }
+    hook(t, 'groundhog.ts', ['copilot'], payload)
+    const db = new Db(t.db)
+    db.exec(`INSERT INTO groundhog_calls(session_id, call_key)
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000) SELECT 'old', 'k' FROM n`)
+    db.close()
+    hook(t, 'groundhog.ts', ['copilot'], payload)
+    assert.equal(t.rows('SELECT COUNT(*) AS n FROM groundhog_calls')[0].n, 5000)
+    assert.equal(t.rows("SELECT COUNT(*) AS n FROM groundhog_calls WHERE session_id='cp'")[0].n, 1, 'the newest call survives')
+  })
+
   test('check replays a finished session', () => {
     const t = new Tx().call('Grep', { pattern: 'q' }, 'x').call('Grep', { pattern: 'q' }, 'x').call('Grep', { pattern: 'q' }, 'x').trace()
     assert.equal(groundhogScript.replay(t)[0].rule, 'identical_call')
@@ -388,7 +402,7 @@ describe('haggle', () => {
     x.write(t.home)
     const stop = hook(t, 'haggle.ts', ['guard', 'claude-code'], guard, { AGENTARIUM_CURRENCY: 'USD' })
     assert.equal(stop.hookSpecificOutput.permissionDecision, 'deny')
-    assert.ok(stop.hookSpecificOutput.permissionDecisionReason.includes('approve'))
+    assert.ok(stop.hookSpecificOutput.permissionDecisionReason.includes("they reply 'haggle +$X' or 'approve'"))
     assert.equal(t.rows('SELECT status FROM contracts')[0].status, 'capped')
     const ok = hook(t, 'haggle.ts', ['prompt', 'claude-code'], { session_id: 'h1', transcript_path: path, prompt: 'approve' })
     assert.ok(ok.systemMessage.includes('approved'))
@@ -416,6 +430,16 @@ describe('haggle', () => {
     const warn = hook(t, 'haggle.ts', ['guard', 'claude-code'], guard)
     assert.ok(warn.systemMessage.includes('past its'), JSON.stringify(warn))
     assert.equal(hook(t, 'haggle.ts', ['guard', 'claude-code'], guard), null, 'warned once')
+  })
+
+  test('a minimum of 0 quotes every task, in your own currency', (c) => {
+    const t = useTemp(c)
+    const path = new Tx('h3').ask('hi').write(t.home)
+    const small = { session_id: 'h3', transcript_path: path, prompt: 'fix the typo in the readme title' }
+    assert.equal(hook(t, 'haggle.ts', ['prompt', 'claude-code'], small), null, 'below the default minimum')
+    const q = hook(t, 'haggle.ts', ['prompt', 'claude-code'], small, { AGENTARIUM_HAGGLE_MIN: '0', AGENTARIUM_CURRENCY: 'EUR' })
+    assert.ok(q.systemMessage.includes('quoted €'), q.systemMessage)
+    assert.ok(q.systemMessage.includes("Set your own price with 'haggle €X: ...'"), q.systemMessage)
   })
 
   test('quote command answers "is it worth £2?"', (c) => {

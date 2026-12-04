@@ -23,6 +23,9 @@ const LOCKFILES = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'yarn.loc
   'go.sum', 'packages.lock.json', 'podfile.lock', 'flake.lock'])
 const GENERATED_RE = /\.(min\.(js|css|mjs)|map|bundle\.js|chunk\.js|pb\.go|snap)$/i
 const SEGMENT_SPLIT = /&&|\|\||;|\n/
+// Steps that print nothing in normal use. They open a compound command (`cd repo && npm test`), so the
+// output belongs to the program after them, and a program that never prints can't flood the context.
+const QUIET = new Set(['cd', 'pushd', 'popd', 'export', 'unset', 'set', 'source', '.', ':', 'true', 'mkdir', 'sleep'])
 
 export type Verdict = {
   rule: string
@@ -63,6 +66,9 @@ export type Learned = Record<string, number>
 /** At least this many recorded runs before a program's typical output counts. */
 export const LEARN_MIN_RUNS = 5
 
+/** Can diet learn to stop this program? Not a file type (`read .json`) and not a step that prints nothing. */
+export const learnable = (kind: string): boolean => !kind.startsWith('read') && !QUIET.has(kind)
+
 export function check(call: ToolCall, cwd: string | null = null, learned: Learned = {}): Verdict | null {
   if (call.kind === TOOL_READ) return checkRead(call, cwd)
   if (call.kind === TOOL_SHELL) return checkShell(call.command || '', cwd, learned)
@@ -70,20 +76,28 @@ export function check(call: ToolCall, cwd: string | null = null, learned: Learne
 }
 
 /** What a finished call is filed under for learning: the program a shell command ran (no arguments,
- *  so nothing private is kept), or a read file's extension. */
+ *  so nothing private is kept), or a read file's extension. A shell command counts only when its output
+ *  is one program's, unfiltered: `cd repo && npm test` is npm's, `npm ci && npm test` is nobody's. */
 export function sizeKind(call: ToolCall): string | null {
   if (call.kind === TOOL_READ) {
     const ext = /\.[A-Za-z0-9]{1,8}$/.exec(basename(call.path || ''))
     return ext ? `read ${ext[0].toLowerCase()}` : 'read'
   }
   if (call.kind !== TOOL_SHELL) return null
-  const seg = (call.command || '').split(SEGMENT_SPLIT)[0].trim()
-  if (/[|>]/.test(seg) || seg.includes(BYPASS)) return null       // only unfiltered runs say what a program prints
-  let ws = words(seg)
-  if (!ws) return null
-  while (ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0])) ws = ws.slice(1)
-  while (ws.length && ['sudo', 'time', 'nice', 'command'].includes(ws[0])) ws = ws.slice(1)
-  return ws.length && /^[A-Za-z0-9_.+-]{1,40}$/.test(basename(ws[0])) ? basename(ws[0]) : null
+  const command = call.command || ''
+  if (command.includes(BYPASS)) return null
+  const found: string[] = []
+  for (const raw of command.split(SEGMENT_SPLIT)) {
+    const seg = raw.trim()
+    if (!seg) continue
+    const ws = words(seg)
+    if (!ws) return null
+    const cmd = program(ws)
+    if (!cmd || QUIET.has(cmd)) continue
+    if (filtered(seg)) return null            // only unfiltered runs say what a program prints
+    found.push(cmd)
+  }
+  return found.length === 1 && /^[A-Za-z0-9_.+-]{1,40}$/.test(found[0]) ? found[0] : null
 }
 
 // ---- reads ------------------------------------------------------------------------------
@@ -108,6 +122,24 @@ function words(segment: string): string[] | null {
     return null
   }
 }
+
+/** The words with leading `FOO=1` assignments and `sudo` / `time` / `nice` / `command` taken off. */
+function bare(ws: string[]): string[] {
+  let i = 0
+  while (i < ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i])) i++
+  while (i < ws.length && ['sudo', 'time', 'nice', 'command'].includes(ws[i])) i++
+  return ws.slice(i)
+}
+
+/** The program a segment runs ('' for none). */
+const program = (ws: string[]): string => {
+  const w = bare(ws)
+  return w.length ? basename(w[0]) : ''
+}
+
+/** Does a segment keep its output out of the context: a pipe, or a redirect to a file? `2>&1` and `>&2`
+ *  only merge the two streams, and both still reach the model. */
+const filtered = (seg: string) => seg.includes('|') || seg.replace(/\d*>&\d+/g, '').includes('>')
 
 function has(ws: string[], ...flags: string[]): boolean {
   for (const w of ws) {
@@ -144,11 +176,9 @@ function checkShell(command: string, cwd: string | null, learned: Learned = {}):
   if (command.includes(BYPASS)) return null
   for (let seg of command.split(SEGMENT_SPLIT)) {
     seg = seg.trim()
-    if (!seg || seg.includes('|') || seg.includes('>')) continue      // already filtered or sent to a file
-    let ws = words(seg)
-    if (!ws || !ws.length) continue
-    while (ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0])) ws = ws.slice(1)   // FOO=1 cmd ...
-    while (ws.length && ['sudo', 'time', 'nice', 'command'].includes(ws[0])) ws = ws.slice(1)
+    if (!seg || filtered(seg)) continue                               // already filtered or sent to a file
+    const all = words(seg)
+    const ws = all ? bare(all) : []
     if (!ws.length) continue
     const v = shellRule(ws, cwd) ?? learnedRule(ws, learned)
     if (v) {
@@ -162,6 +192,8 @@ function checkShell(command: string, cwd: string | null, learned: Learned = {}):
 /** A program that has flooded the context here before: its typical unfiltered output is over the size limit. */
 function learnedRule(w: string[], learned: Learned): Verdict | null {
   const cmd = basename(w[0])
+  // a quiet step never floods: a size filed under one (as `cd` was, before sizeKind looked past it) is someone else's
+  if (!learnable(cmd)) return null
   const chars = Object.hasOwn(learned, cmd) ? learned[cmd] : 0
   if (chars < maxBytes()) return null
   const tokens = Math.floor(chars / 4)
