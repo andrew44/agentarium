@@ -36,7 +36,8 @@
  *   agentarium waffle [...]       output spend: long replies, recaps, whole-file rewrites, thinking (--days 7)
  *   agentarium cold-snap [...]    every time the prompt cache went cold, why (break, model switch, prefix change), and its cost
  *   agentarium parrot [...]       what you keep telling the AI across sessions: rules, corrections, prompts (report)
- *   agentarium all-you-can-eat [...] pay-as-you-go or a subscription: which plan fits your spend (--plan pro|max5|max20)
+ *   agentarium all-you-can-eat [...] pay-as-you-go or a subscription: which plan fits your spend (--plan pro|max5|max20);
+ *                                    on Enterprise or pay-as-you-go, the monthly spend cap to set (--plan enterprise)
  *   agentarium fishingrod [name]  the why behind each notice, and what to do next time (alias: lessons)
  *   agentarium cache-buster       edits to CLAUDE.md, settings or skills in this folder's latest session, priced
  *   agentarium too-many-cooks     what your subagents cost, and the ones caught before they ran (--days 30)

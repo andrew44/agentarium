@@ -10,10 +10,15 @@
  *                      subscription has usage limits that reset every few hours and weekly)
  *   on a subscription  how many times over it paid for itself, or, if you used less than you pay for,
  *                      what pay-as-you-go or a lower plan would have cost
+ *   on Enterprise      (usage billed at API prices under a spend limit the admin sets) the monthly
+ *                      spend cap to ask for
  *
- * with your heaviest 5-hour stretch and week, the shape that runs into usage limits.
+ * with your heaviest 5-hour stretch and week, the shape that runs into usage limits. On pay-as-you-go
+ * and Enterprise it also suggests a monthly spend cap, in your currency: your busiest month (this one,
+ * if it is on course for more) plus --headroom per cent (default 25), up to a round figure. It covers
+ * a heavy month and still stops a runaway one.
  *
- *   allyoucaneat.ts [--plan api|pro|max5|max20] [--months 3] [--json] [--currency USD]
+ *   allyoucaneat.ts [--plan api|pro|max5|max20|enterprise] [--months 3] [--headroom 25] [--json] [--currency USD]
  *
  * Plans and prices: data/plans.json, overridden or added to by id in ~/.agentarium/plans.json.
  * Your plan: --plan, or AGENTARIUM_PLAN. Claude Code only (Copilot bills premium requests). Read-only.
@@ -23,6 +28,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { defaultDbPath } from '../agentarium/config.ts'
+import { formatMoney } from '../agentarium/engine/currency.ts'
 import { withDb } from '../agentarium/engine/db.ts'
 import { CostEngine } from '../agentarium/services/index.ts'
 import { argValue, isMain, isObj, parseTs, today, type Obj } from '../agentarium/util.ts'
@@ -32,7 +38,10 @@ export const PLANS_FILE = join(import.meta.dirname, '..', 'data', 'plans.json')
 const userFile = () => join(process.env.AGENTARIUM_HOME || join(homedir(), '.agentarium'), 'plans.json')
 const MIN_DAYS_TO_PROJECT = 7
 
-export type Plan = { id: string, name: string, kind: 'metered' | 'subscription', usd_per_month: number }
+/** metered: pay per token. subscription: a flat price with usage limits. enterprise: usage at API prices under a
+ *  monthly spend limit the organisation sets, plus a seat price (usd_per_month, 0 when you haven't set yours). */
+export type Plan = { id: string, name: string, kind: 'metered' | 'subscription' | 'enterprise', usd_per_month: number }
+const KINDS = ['metered', 'subscription', 'enterprise'] as const
 
 function readJson(p: string): Obj {
   try {
@@ -52,7 +61,7 @@ export function plans(extra?: Obj): Plan[] {
     }
   }
   return [...rows.values()].filter((r) => !r.disabled && Number.isFinite(Number(r.usd_per_month)))
-    .map((r) => ({ id: String(r.id), name: String(r.name ?? r.id), kind: r.kind === 'metered' ? 'metered' as const : 'subscription' as const,
+    .map((r) => ({ id: String(r.id), name: String(r.name ?? r.id), kind: KINDS.find((k) => k === r.kind) ?? 'subscription',
       usd_per_month: Number(r.usd_per_month) }))
     .sort((a, b) => a.usd_per_month - b.usd_per_month)
 }
@@ -66,6 +75,14 @@ function shiftMonth(month: string, k: number): string {
   const [y, m] = month.split('-').map(Number)
   const d = new Date(y, m - 1 + k, 1)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+/** Up to a figure worth typing into a limit: two significant figures, whole units at least (245 -> 250,
+ *  1,234 -> 1,300, 3.2 -> 4). */
+export function roundUp(x: number): number {
+  if (!(x > 0)) return 0
+  const step = Math.max(1, 10 ** (Math.floor(Math.log10(x)) - 1))
+  return Math.ceil(x / step - 1e-9) * step
 }
 
 /** Largest spend inside any window of `seconds` (two pointers over time-ordered events). */
@@ -130,15 +147,28 @@ export function build(args: string[], dbPath = defaultDbPath(), day = today()): 
     peak_5h_usd: peak5h, peak_week_usd: peakWeek }
   if (typical === null) return { ...out, too_early: true }
 
-  const { fmt } = CostEngine.display()
+  const { fmt, code, symbol, rate } = CostEngine.display()
   const subs = list.filter((p) => p.kind === 'subscription')
-  out.options = list.map((p) => ({ id: p.id, name: p.name, kind: p.kind, monthly_usd: round2(p.kind === 'metered' ? typical! : p.usd_per_month),
-    vs_payg_usd: round2((p.kind === 'metered' ? typical! : p.usd_per_month) - typical!),
+  // what a month costs: the work at API prices on a metered plan, plus the seat on Enterprise
+  const monthly = (p: Plan) => (p.kind === 'subscription' ? p.usd_per_month : typical! + p.usd_per_month)
+  out.options = list.filter((p) => p.kind !== 'enterprise' || p.id === current?.id).map((p) => ({ id: p.id, name: p.name, kind: p.kind,
+    monthly_usd: round2(monthly(p)), vs_payg_usd: round2(monthly(p) - typical!),
     value_ratio: p.kind === 'subscription' && p.usd_per_month ? Math.round(typical! / p.usd_per_month * 10) / 10 : null }))
+
+  // a monthly spend cap, in the display currency: room for the busiest month, not for a runaway one
+  const headroom = Math.max(0, Math.min(200, numArg(args, '--headroom', 25)))
+  const busiest = Math.max(typical, ...full.map((t) => t.usd), now?.projected_usd ?? 0)
+  const cap = roundUp(busiest * rate * (1 + headroom / 100))
+  out.spend_cap = { amount: cap, currency: code, symbol, usd: round2(cap / rate), busiest_month_usd: round2(busiest), headroom_pct: headroom }
+  const capText = formatMoney(cap, symbol)
   const cheaper = subs.filter((p) => p.usd_per_month < typical!)
   const lines: string[] = []
   let verdict: string
-  if (!current || current.kind === 'metered') {
+  if (current?.kind === 'enterprise') {
+    verdict = 'spend_cap'
+    lines.push(`On ${current.name} your work is billed at API prices: about ${fmt(typical)} a month (${basis})` +
+      (current.usd_per_month ? `, ${fmt(current.usd_per_month + typical)} with the seat.` : '.'))
+  } else if (!current || current.kind === 'metered') {
     if (!cheaper.length) {
       verdict = 'stay'
       lines.push(`Your work costs about ${fmt(typical)} a month at API prices, less than any subscription${subs[0] ? ` (from ${fmt(subs[0].usd_per_month)})` : ''}: pay-as-you-go is the better deal.`)
@@ -165,7 +195,18 @@ export function build(args: string[], dbPath = defaultDbPath(), day = today()): 
         : `Pay-as-you-go would have cost about ${fmt(typical)}: ${fmt(current.usd_per_month - typical)} a month back, if your heavy days fit.`)
     }
   }
-  if (!current) lines.push('That assumes you pay per token. On a subscription? Say which (--plan pro, max5 or max20, or AGENTARIUM_PLAN) to see whether it pays for itself.')
+  if (current && current.kind !== 'subscription') {
+    lines.push(`A monthly spend cap of ${capText} fits your use: your busiest month came to ${fmt(busiest)} at API prices, and ${headroom}% on top ` +
+      `covers a heavy month while still stopping a runaway one (a loop, an agent left running). Your heaviest week was ${fmt(peakWeek)}.`)
+    lines.push((current.kind === 'enterprise'
+      ? 'Your organisation\'s admin sets the spend limit: ask for this one, or set it yourself if you are the admin. '
+      : 'Set it as the monthly spend limit in the Claude Console. ') +
+      'till only sees Claude Code on this machine, so add what you spend elsewhere on the same account.')
+  }
+  if (!current) {
+    lines.push('That assumes you pay per token. On a subscription or Enterprise? Say which (--plan pro, max5, max20 or enterprise, or ' +
+      'AGENTARIUM_PLAN) to see whether it pays for itself, or the spend cap to set.')
+  }
   return { ...out, verdict, advice: lines }
 }
 
@@ -185,15 +226,22 @@ export function markdown(r: Obj): string {
     return L.join('\n')
   }
   L.push(`**A typical month: ${fmt(r.typical_usd)}** (${r.basis}). Heaviest 5 hours ${fmt(r.peak_5h_usd)}, heaviest week ${fmt(r.peak_week_usd)}.`, '')
-  L.push('| Plan | A month costs | vs pay-as-you-go |', '|---|---:|---:|')
-  for (const o of r.options) {
-    const mark = o.id === r.plan ? ' (yours)' : ''
-    L.push(`| ${o.name}${mark} | ${fmt(o.monthly_usd)} | ${o.kind === 'metered' ? '—' : `${o.vs_payg_usd > 0 ? '+' : ''}${fmt(o.vs_payg_usd)}`} |`)
+  // on Enterprise the subscriptions aren't a choice you make: the cap is the answer
+  if (r.verdict !== 'spend_cap') {
+    L.push('| Plan | A month costs | vs pay-as-you-go |', '|---|---:|---:|')
+    for (const o of r.options) {
+      const mark = o.id === r.plan ? ' (yours)' : ''
+      L.push(`| ${o.name}${mark} | ${fmt(o.monthly_usd)} | ${o.kind === 'metered' ? '—' : `${o.vs_payg_usd > 0 ? '+' : ''}${fmt(o.vs_payg_usd)}`} |`)
+    }
+    L.push('')
   }
-  L.push('')
+  const kind = r.plans.find((p: Plan) => p.id === r.plan)?.kind
+  if (r.spend_cap && kind && kind !== 'subscription') L.push(`**A monthly spend cap: ${formatMoney(r.spend_cap.amount, r.spend_cap.symbol)}.**`, '')
   for (const a of r.advice) L.push(`- ${a}`)
-  L.push('', '_Spend is priced at API rates whatever you pay with. Subscriptions have usage limits; check current prices and limits on claude.com/pricing, ' +
-    'and set your plan with --plan or AGENTARIUM_PLAN._')
+  L.push('', r.verdict === 'spend_cap'
+    ? '_Spend is priced at API rates. Your organisation\'s own rates and limits are with its admin; set your plan with --plan or AGENTARIUM_PLAN._'
+    : '_Spend is priced at API rates whatever you pay with. Subscriptions have usage limits; check current prices and limits on claude.com/pricing, ' +
+      'and set your plan with --plan or AGENTARIUM_PLAN._')
   return L.join('\n')
 }
 

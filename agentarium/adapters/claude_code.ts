@@ -3,19 +3,19 @@
  *
  * Translation only. Scoring, labelling and storage live in agentarium/engine.
  */
-import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 
 import type { HookEvent } from '../core/types.ts'
 import {
-  addUsage, prompt, TOOL_CODE_EDIT, TOOL_OTHER, TOOL_READ, TOOL_SHELL, TOOL_SKILL, toolCall, tokenUsage,
+  addUsage, apiUsage, prompt, TOOL_CODE_EDIT, TOOL_OTHER, TOOL_READ, TOOL_SHELL, TOOL_SKILL, toolCall, tokenUsage,
   type SessionEvidence, type ToolCall, type ToolKind, type TokenUsage,
 } from '../engine/evidence.ts'
+import { linesWithoutToolResults } from '../engine/transcripts.ts'
 import { PlatformAdapter, type LifecycleEvent, type ToolOutput } from '../platform/adapter.ts'
 import { BILLING_ANTHROPIC_TOKENS, Capability, NATIVE, NONE, PARTIAL, support } from '../platform/capabilities.ts'
 import { first, frontmatterDescription, int, isObj, walkStrings, type Obj } from '../util.ts'
-import { findFiles, isDir, isFile } from './fsutil.ts'
+import { folders, isFile } from './fsutil.ts'
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 const TOOL_NAMES: Partial<Record<ToolKind, string[]>> = { [TOOL_READ]: ['Read'], [TOOL_SHELL]: ['Bash'], [TOOL_CODE_EDIT]: [...EDIT_TOOLS],
@@ -25,6 +25,26 @@ const CONTEXT_EVENTS: Partial<Record<HookEvent, string>> = { prompt: 'UserPrompt
   tool_call: 'PreToolUse', tool_result: 'PostToolUse' }
 const CMD_RE = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/
 const LISTING_RE = /^- ([A-Za-z0-9_.:-]+): (.{12,})$/gm
+const SKILL_RE = /skill/i
+
+const pluginIndexes = new Map<string, Map<string, string[]>>()
+
+/** Each skills/<name>/SKILL.md and commands/<name>.md of the installed plugins, by name. One search of
+ *  ~/.claude/plugins/cache per process, however many names are looked up: it once searched every file under
+ *  ~/.claude/plugins, marketplace clones included, twice per name at every turn end. */
+function pluginIndex(cache: string): Map<string, string[]> {
+  let index = pluginIndexes.get(cache)
+  if (index) return index
+  index = new Map()
+  const add = (name: string, file: string) => index!.set(name, [...(index!.get(name) ?? []), file])
+  // cache/<marketplace>/<plugin>/<version>/skills/<name>: six folders down, and a level spare
+  for (const [dir, entries] of folders(cache, 7)) {
+    if (basename(dirname(dir)) === 'skills' && entries.some((e) => e.isFile() && e.name === 'SKILL.md')) add(basename(dir), join(dir, 'SKILL.md'))
+    if (basename(dir) === 'commands') for (const e of entries) if (e.isFile() && e.name.endsWith('.md')) add(e.name.slice(0, -3), join(dir, e.name))
+  }
+  pluginIndexes.set(cache, index)
+  return index
+}
 
 function userText(msg: Obj): string {
   const content = msg?.content
@@ -33,18 +53,6 @@ function userText(msg: Obj): string {
     return content.filter((p) => isObj(p) && p.type === 'text').map((p) => p.text ?? '').join(' ')
   }
   return ''
-}
-
-function toUsage(u: Obj): TokenUsage {
-  const cc = isObj(u.cache_creation) ? u.cache_creation : {}
-  return tokenUsage({
-    inputTokens: int(u.input_tokens),
-    outputTokens: int(u.output_tokens),
-    cacheCreationTokens: int(u.cache_creation_input_tokens),
-    cacheReadTokens: int(u.cache_read_input_tokens),
-    cacheCreation1hTokens: int(cc.ephemeral_1h_input_tokens),
-    fast: u.speed === 'fast',
-  })
 }
 
 export class ClaudeCodeAdapter extends PlatformAdapter {
@@ -100,7 +108,7 @@ export class ClaudeCodeAdapter extends PlatformAdapter {
     const usage = new Map<unknown, [string, Obj]>()   // message id -> (model, last usage); streamed entries repeat ids
     let parsed = false
     let llmCount = 0
-    for (const line of readFileSync(String(path), 'utf8').split('\n')) {
+    for (const line of linesWithoutToolResults(String(path))) {
       let rec: unknown
       try {
         rec = JSON.parse(line)
@@ -109,7 +117,7 @@ export class ClaudeCodeAdapter extends PlatformAdapter {
       }
       if (!isObj(rec)) continue
       parsed = true
-      if (line.toLowerCase().includes('skill')) {        // skill listings: "- name: description" lines
+      if (SKILL_RE.test(line)) {                         // skill listings: "- name: description" lines
         for (const s of walkStrings(rec)) {
           for (const m of s.matchAll(LISTING_RE)) {
             const key = m[1].toLowerCase()
@@ -153,12 +161,13 @@ export class ClaudeCodeAdapter extends PlatformAdapter {
     for (const sk of skillNames) {
       const bare = sk.replace(/^\/+/, '')
       const leaf = bare.split(':').at(-1)!.toLowerCase()
-      const desc = this.skillDescription(sk, ev.cwd) || listed.get(bare.toLowerCase()) || listed.get(leaf) || null
+      // the transcript's own listing first: it costs nothing, where the files may mean a search
+      const desc = listed.get(bare.toLowerCase()) || listed.get(leaf) || this.skillDescription(sk, ev.cwd) || null
       ev.skills.push({ name: sk, description: desc })
     }
     ev.usage = tokenUsage()
     for (const [model, u] of usage.values()) {
-      const tu = toUsage(u)
+      const tu = apiUsage(u)
       addUsage(ev.usage, tu)
       ev.usageRecords.push([model, tu])
     }
@@ -252,17 +261,12 @@ export class ClaudeCodeAdapter extends PlatformAdapter {
         }
       }
     }
-    const base = join(homedir(), '.claude', 'plugins')
-    if (isDir(base)) {
-      const hits = [
-        ...findFiles(base, (rel) => rel.endsWith(`skills/${leaf}/SKILL.md`), 20),
-        ...findFiles(base, (rel) => rel.endsWith(`commands/${leaf}.md`), 20),
-      ]
-      if (plugin) hits.sort((a, b) => Number(!a.includes(plugin)) - Number(!b.includes(plugin)))   // prefer matching plugin
-      for (const p of hits) {
-        const d = frontmatterDescription(p)
-        if (d) return d
-      }
+    const hits = [...(pluginIndex(join(homedir(), '.claude', 'plugins', 'cache')).get(leaf) ?? [])]
+    const mine = (p: string) => p.includes(`${sep}${plugin}${sep}`)
+    if (plugin) hits.sort((a, b) => Number(!mine(a)) - Number(!mine(b)))   // prefer the named plugin's own
+    for (const p of hits) {
+      const d = frontmatterDescription(p)
+      if (d) return d
     }
     return null
   }

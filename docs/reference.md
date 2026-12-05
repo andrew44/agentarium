@@ -159,14 +159,14 @@ flowchart LR
     L -->|"No clues found"| U["unknown"]
 ```
 
-- At session end, the whole transcript is re-scored and tool calls are counted.
+- At each turn end and at session end, the whole transcript is re-scored and tool calls are counted. Tool results are left out as it is read: they hold no prompt, tool call or token count, and they are most of a long transcript.
 - **Prompts** score on both sides: OPEX for observability tools, live environments (prod, pods, CPU, 5xx), run-book verbs (restart, scale, roll back) and questions about what happened or what the numbers are; CAPEX for change requests (add, fix, rename, refactor...), broken code (failing tests, type errors, crashes), code nouns, UI words, and code-shaped text such as file paths, `camelCase` identifiers, error names and stack frames.
 - Words that only look like OPEX are neutralised first: "log in", `console.log`, `git log`, "stack trace", "alert dialog", "dashboard page". Hook output, command output and system reminders inside a user turn are ignored.
 - **Shell commands** count by what they run, never by the words in them: `kubectl logs`, `journalctl`, `docker logs`, `helm rollback` lean OPEX; tests, linters, builds, installs, `git commit`/`diff`/`rebase` lean CAPEX; `git log`, `ls` or `grep "metrics"` count for neither.
 - **MCP tools** lean OPEX when their name points at observability or incidents (`datadog`, `pagerduty`, `search_logs`...), CAPEX for pull-request and commit tools.
 - Each distinct skill that lands clearly on one side adds weight 6 to it, so one skill outweighs a few keyword hits. An ambiguous skill adds nothing.
 - Example: "Analyses App Insights" → OPEX; "Create Unit Tests using NUnit" → CAPEX.
-- A skill's description is read from its `SKILL.md` / command file on disk. Claude Code looks in the project's `.claude/`, `~/.claude/` and installed plugins, or otherwise in a skill listing found in the transcript. Copilot looks in the project's `.github/` and `.claude/` and in `~/.copilot/`.
+- A skill's description comes from the skill listing in the transcript (what Claude Code showed the model), else from its `SKILL.md` / command file on disk: the project's `.claude/`, `~/.claude/`, then the installed plugins in `~/.claude/plugins/cache` (one search a run, never inside `.git` or `node_modules`; the marketplace copies beside it are not searched). Copilot looks in the project's `.github/` and `.claude/` and in `~/.copilot/`.
 - To adjust the scoring, edit `OPEX_PATTERNS` / `CAPEX_PATTERNS` in `agentarium/engine/classifier.ts` (and check the labelled prompts in `tests/fixtures_classifier.ts` still pass), or use `AGENTARIUM_SKILL_MAP` (see [Configuration](configuration.md)). One change applies to Claude Code and Copilot alike.
 
 ### Optional: let an AI model decide
@@ -355,6 +355,8 @@ The first helper to pause the prompt decides alone, and nothing after it runs. O
 
 `controller.ts latency --json` gives the figures. `AGENTARIUM_CONTROLLER_TIMING=off` stops recording them.
 
+**Time limits.** One slow helper can't hold up the rest. Each step has a limit: 3 seconds on a tool call, tool result or notification, 5 on a prompt or subagent end, 10 at session start or compaction and 20 at turn end or session end (room for till's label call). A helper still waiting at its limit, on the network for example, is left behind: its decisions are dropped, the next helper runs, and the controller exits once it has answered. A helper that never waits can't be stopped part way, so it finishes and is logged as over its limit. Once the platform's own hook timeout is 2 seconds away, the helpers not yet started are skipped, so the decisions already made still arrive: a hook the platform kills loses all of them, a guard's deny included. `doctor` adds `! timed out 3 of 200` to a helper that hit its limit. `AGENTARIUM_CONTROLLER_STEP_MS` sets one limit for every step (`0` for none); a mod can declare its own with `limitMs` in the catalogue.
+
 ---
 
 ## diet
@@ -514,7 +516,7 @@ When the prompt cache goes cold, carrying on in the old session means paying to 
 
 **Where it goes.** Into the project: `<project>/.doggybag/<session id>.md`, plus `.doggybag/latest.md` (always the newest). The folder carries its own `.gitignore` (`*`), so it is never committed whatever your repo's rules are. The newest 10 per project are kept. Set `AGENTARIUM_DOGGYBAG_DIR` to an absolute path to keep them all in one place instead.
 
-**How it times it.** Hooks cannot run on a timer, so on every `Stop` (Claude Code) or `userPromptSubmitted` (Copilot) it starts a small background watcher. The watcher reads the cache clock from the transcript (5 minutes, or 1 hour if the session uses the 1-hour cache) and packs the doggybag 60 seconds before expiry. If you carry on working, the clock moves and the watcher waits for the new deadline. `SessionEnd` stops the watcher and packs one if there is not already a current one.
+**How it times it.** Hooks cannot run on a timer, so on every `Stop` (Claude Code) or `userPromptSubmitted` (Copilot) it starts a small background watcher. The watcher reads the cache clock from the transcript (5 minutes, or 1 hour if the session uses the 1-hour cache) and packs the doggybag 60 seconds before expiry. If you carry on working, the clock moves and the watcher waits for the new deadline. `SessionEnd` stops the watcher and, if there is not already a current note, packs one in the background, so ending a session doesn't wait on it; on `/clear` it packs before answering, because the new session loads the note straight away.
 
 **Ready on your next prompt.** Come back after the cache has expired and type your next prompt: the `UserPromptSubmit` hook makes sure the doggybag is packed (even if the watcher died with a sleeping laptop) and tells you what the cold prompt will cost:
 
@@ -531,7 +533,7 @@ Type `/clear` (or start a new session in the folder) and the `SessionStart` hook
 - `AGENTARIUM_DOGGYBAG_INJECT=0` only tells you a doggybag exists instead of loading it.
 - **Before compaction too.** `/compact` and auto-compact replace the conversation with a summary, and a summary drops file names and decisions. The `PreCompact` hook packs a doggybag first (`reason` `compact` or `auto-compact`), and the `SessionStart` hook that follows compaction loads it back as context, so nothing the summary left out is lost. It prints nothing at `PreCompact`: Claude Code would read it as compaction instructions.
 - Each one is logged to the `doggybag_events` table.
-- Copilot CLI support is best effort: its hook payload and transcript format are less documented, so the digest may be thinner.
+- Copilot CLI support is best effort: its hook payload and transcript format are less documented, so the digest may be thinner. On Copilot it reads the session's own events (`~/.copilot/session-state/<session id>/events.jsonl`), never the whole folder, so a long history of sessions doesn't slow every prompt down.
 
 ---
 
@@ -990,17 +992,28 @@ agentarium fishingrod cold-cache       # one in full (--json for the fields)
 
 ## all-you-can-eat
 
-The same Claude Code work can be paid for per token or by subscription. till prices every session at API rates whichever you use, so your ledger already holds the pay-as-you-go price of your real work. **all-you-can-eat** (`scripts/allyoucaneat.ts`) sets it against each plan in `data/plans.json` (pay-as-you-go, Pro, Max 5x, Max 20x):
+The same Claude Code work can be paid for per token or by subscription. till prices every session at API rates whichever you use, so your ledger already holds the pay-as-you-go price of your real work. **all-you-can-eat** (`scripts/allyoucaneat.ts`) sets it against each plan in `data/plans.json` (pay-as-you-go, Pro, Max 5x, Max 20x, Enterprise):
 
 - **A typical month**: the average of your full months in the ledger (default the last 3, `--months N`), or this month projected to its end once 7 days are in.
 - **On pay-as-you-go** (`--plan api`, or no plan): which subscriptions cost less than your typical month, and the most you'd save.
 - **On a subscription** (`--plan pro|max5|max20`, or `AGENTARIUM_PLAN`): how many times over it paid for itself, or, if you used less than you pay for, what a lower plan or pay-as-you-go would have cost.
 - **Bursts**: your heaviest 5 hours and heaviest week of API-priced work, the shape that runs into a subscription's usage limits.
+- **A monthly spend cap** on Enterprise (`--plan enterprise`) or pay-as-you-go (`--plan api`), where usage is billed at API prices under a limit you or your admin set: your busiest month (or this one, if it is on course for more) plus 25% (`--headroom N`), rounded up to two significant figures in your currency. It leaves room for a heavy month and still stops a runaway one. On Enterprise the subscriptions aren't your choice, so the cap is the whole answer. till only sees Claude Code on this machine: add what the account spends elsewhere.
 
 ```bash
 agentarium all-you-can-eat --plan pro
 agentarium all-you-can-eat --plan api --months 6 --json
+agentarium all-you-can-eat --plan enterprise --currency EUR
 ```
+
+```text
+**A monthly spend cap: €280.**
+
+- On Claude Enterprise your work is billed at API prices: about €125 a month (average of 3 full months).
+- A monthly spend cap of €280 fits your use: your busiest month came to €219 at API prices, and 25% on top covers a heavy month while still stopping a runaway one (a loop, an agent left running). Your heaviest week was €51.
+```
+
+`spend_cap` in the `--json` output has the amount, its currency and the figures behind it. Claude Enterprise ships with a seat price of 0: set yours in `~/.agentarium/plans.json` (`{"plans": [{"id": "enterprise", "usd_per_month": 60}]}`) and a month's cost includes it. A Team plan billed the same way can be added with `"kind": "enterprise"`.
 
 Subscriptions have usage limits that reset every few hours and weekly, so a plan priced below your spend is a candidate, not a promise. Prices are list prices as last known: check claude.com/pricing, and add or override plans by id (a team seat, a negotiated price, `"disabled": true` to drop one) in `~/.agentarium/plans.json`. Claude Code only: Copilot bills premium requests.
 

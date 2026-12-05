@@ -191,7 +191,7 @@ Habits are easier to change when you can see the effect.
 - **coach** reviews a finished conversation and points out the biggest wastes, such as large pastes, cache rebuilds and long outputs.
 - **till** records every session so you can compare before and after.
 - **parrot** spots the instructions you keep re-typing every session; written into `CLAUDE.md` once, they stop costing you a correction each time.
-- **all-you-can-eat** sets your month's usage against pay-as-you-go and each subscription, so you pay for the plan that fits.
+- **all-you-can-eat** sets your month's usage against pay-as-you-go and each subscription, so you pay for the plan that fits. On Enterprise it suggests the monthly spend cap to set.
 - In Claude Code, `/cost` and `/context` show what the current session has used and what is taking up room.
 
 ---

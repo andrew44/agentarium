@@ -47,6 +47,7 @@ import { argValue, isMain, today, type Obj } from '../agentarium/util.ts'
 const HERE = import.meta.dirname
 const INDEX = join(HERE, '..', 'dashboard', 'index.html')
 const COPILOT = join(HERE, '..', 'dashboard', 'copilot.html')
+const FAVICON = join(HERE, '..', 'dashboard', 'favicon.svg')
 const LABELS = ['opex', 'capex', 'mixed', 'unknown'] as const
 
 const zero = () => ({ sessions: 0, prompts: 0, tokens: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, spend: 0 })
@@ -179,7 +180,7 @@ export function hookTimes(dbPath: string): Obj[] {
   const out: Obj[] = []
   for (const total of rows.filter((r) => r.step === 'total')) {
     const steps = rows.filter((r) => r.step !== 'total' && r.source === total.source && r.event === total.event)
-      .sort((a, b) => b.median - a.median).map((r) => ({ step: r.step, ms: Math.round(r.median * 10) / 10, slow: r.slow }))
+      .sort((a, b) => b.median - a.median).map((r) => ({ step: r.step, ms: Math.round(r.median * 10) / 10, slow: r.slow, timed_out: r.timedOut }))
     out.push({ source: total.source, event: total.event, runs: total.prompts, ms: Math.round(total.median * 10) / 10,
       p90: Math.round(total.p90 * 10) / 10, steps })
   }
@@ -408,6 +409,13 @@ export function serve(dbPath: string, port: number, onListening?: () => void) {
         send(200, readFileSync(COPILOT), 'text/html; charset=utf-8')
       } catch {
         send(500, 'dashboard/copilot.html is missing', 'text/plain')
+      }
+    } else if (u.pathname === '/favicon.svg' || u.pathname === '/favicon.ico') {
+      // /favicon.ico too: a browser asks for it before it reads the page's <link rel="icon">
+      try {
+        send(200, readFileSync(FAVICON), 'image/svg+xml')
+      } catch {
+        send(404, 'not found', 'text/plain')
       }
     } else if (u.pathname === '/api/copilot') {
       try {

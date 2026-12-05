@@ -10,6 +10,7 @@ import { describe, test } from 'node:test'
 
 import { assistant, fakeClaude, ROOT, runScript, SCRIPTS, USAGE, useTemp, user, withEnv, writeTranscript, type Env, type TempEnv } from './helpers.ts'
 
+import { bundle } from '../scripts/bundle.ts'
 import * as dashboard from '../scripts/dashboard.ts'
 import * as doggybag from '../scripts/doggybag.ts'
 import * as sommelier from '../scripts/sommelier.ts'
@@ -139,6 +140,14 @@ describe('dashboard', () => {
     const data = await (await fetch(base + '/api/data?days=7')).json() as any
     assert.equal(data.daily.length, 7)
     assert.equal((await fetch(base + '/nope')).status, 404)
+    // both pages name the icon, and a browser that asks for /favicon.ico by habit gets it too
+    assert.ok((await (await fetch(base + '/copilot')).text()).includes('href="/favicon.svg"'))
+    for (const path of ['/favicon.svg', '/favicon.ico']) {
+      const icon = await fetch(base + path)
+      assert.equal(icon.status, 200)
+      assert.equal(icon.headers.get('content-type'), 'image/svg+xml')
+      assert.ok((await icon.text()).startsWith('<svg'))
+    }
     // a page that points its own host name at this machine (DNS rebinding) gets nothing
     const status = (host: string) => new Promise<number>((resolve, reject) => {
       const { port } = srv.address() as AddressInfo
@@ -254,12 +263,75 @@ describe('doggybag', () => {
     assert.ok(doggybag.resolveTranscript({ transcript_path: root }, 'copilot')!.includes(`${sep}other${sep}`))
   })
 
+  test("Copilot's session is looked up by its id, not by walking every session", (c) => {
+    const { t } = setup(c)
+    const root = t.mkdir('.copilot', 'session-state')
+    mkdirSync(join(root, 'new'))
+    writeFileSync(join(root, 'new', 'events.jsonl'), '{}\n')
+    writeFileSync(join(root, 'old.jsonl'), '{}\n')                    // the layout older versions wrote
+    return withEnv({ COPILOT_HOME: join(t.home, '.copilot') }, () => {
+      assert.equal(doggybag.resolveTranscript({ sessionId: 'new' }, 'copilot'), join(root, 'new', 'events.jsonl'))
+      assert.equal(doggybag.resolveTranscript({ sessionId: 'old' }, 'copilot'), join(root, 'old.jsonl'))
+      // no file for this session yet: nothing, rather than another session's transcript
+      assert.equal(doggybag.resolveTranscript({ sessionId: 'unwritten' }, 'copilot'), null)
+      assert.equal(doggybag.resolveTranscript({ sessionId: '../new' }, 'copilot'), null)          // never a path outside it
+    })
+  })
+
   test('digest', (c) => {
     const { t } = setup(c)
     const path = writeTranscript(t.home, 'h', [user('add a login page'),
       assistant('m1', [['Edit', { file_path: '/w/login.py' }], ['Bash', { command: 'pytest -q' }]])])
     const r = doggybag.digest(path)
     assert.deepEqual([r.prompts, r.files, r.cmds], [['add a login page'], ['/w/login.py'], ['pytest -q']])
+  })
+
+  test('digest skips tool results unread, and only them', (c) => {
+    const { t } = setup(c)
+    const result = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'npm ERR! '.repeat(500) }] } }
+    const path = writeTranscript(t.home, 'h', [user('why does "type":"tool_result" show up in the log?'),
+      assistant('m1', [['Bash', { command: 'npm test' }]]), result, user('now fix it'), result])
+    assert.deepEqual(doggybag.digest(path).prompts, ['why does "type":"tool_result" show up in the log?', 'now fix it'])
+  })
+
+  test('the branch comes from one git status', () => {
+    assert.equal(doggybag.branchName('## main...origin/main [ahead 1]', ''), 'main')
+    assert.equal(doggybag.branchName('## feature/x', ''), 'feature/x')
+    assert.equal(doggybag.branchName('## No commits yet on trunk', ''), 'trunk')
+    assert.equal(doggybag.branchName('## HEAD (no branch)', 'abc1234 fix the login'), 'abc1234')
+    assert.equal(doggybag.branchName('', ''), '')                    // not a repository
+  })
+
+  test('the note has the git state', (c) => {
+    const { cwd, transcript } = setup(c)
+    const g = (...a: string[]) => spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    if (g('init', '-q', '-b', 'trunk').status !== 0) return
+    writeFileSync(join(cwd, 'a.txt'), 'a')
+    g('add', 'a.txt')
+    g('commit', '-qm', 'first commit')
+    writeFileSync(join(cwd, 'b.txt'), 'b')
+    const m = doggybag.pack({ session_id: 'sess', cwd, transcript_path: transcript('2026-01-01T00:00:00Z') }, 'claude-code', 'manual')!
+    const note = readFileSync(m.path, 'utf8')
+    assert.ok(note.includes('- branch `trunk`, 1 uncommitted change(s)\n  - `?? b.txt`'), note)   // .doggybag/ ignores itself
+    assert.ok(/- recent: `[0-9a-f]+ first commit`/.test(note))
+  })
+
+  test('session end packs in the background, and before answering on /clear', async (c) => {
+    const { cwd, transcript } = setup(c)
+    const path = transcript('2026-01-01T00:00:00Z')
+    const note = join(cwd, '.doggybag', 'sess.md')
+    doggybag.end({ session_id: 'sess', cwd, transcript_path: path, reason: 'clear' }, 'claude-code')
+    assert.ok(existsSync(note), '/clear: the next session reads it straight away')
+    unlinkSync(note)
+    unlinkSync(note.replace(/\.md$/, '.json'))
+    doggybag.end({ session_id: 'sess', cwd, transcript_path: path, reason: 'prompt_input_exit' }, 'claude-code')
+    for (let i = 0; i < 100 && !existsSync(note.replace(/\.md$/, '.json')); i++) await new Promise((r) => setTimeout(r, 100))
+    assert.ok(existsSync(note), 'packed by the background watcher')
+    for (let i = 0; i < 20 && existsSync(join(cwd, '.doggybag', 'sess.job')); i++) await new Promise((r) => setTimeout(r, 100))
+    assert.ok(!existsSync(join(cwd, '.doggybag', 'sess.job')), 'the watcher tidies its job away')
+    // already packed for the latest activity: nothing to start
+    doggybag.end({ session_id: 'sess', cwd, transcript_path: path, reason: 'other' }, 'claude-code')
+    assert.ok(!existsSync(join(cwd, '.doggybag', 'sess.job')))
   })
 
   test('the hook commands run quietly', (c) => {
@@ -325,6 +397,79 @@ describe('statusline', () => {
     const info = { model: 'Sonnet', total: 12_300, cost: 1.5, symbol: '£', estimated: true, pct: 50, ttl: 300, remaining: 90 }
     const line = statusline.render(info, new statusline.Style('dark', false, true), { ...statusline.DEFAULT_CFG })
     assert.equal(line, '* Sonnet | ######------ 50% ctx | 12.3K tok | ~£1.50 | [# ] 01:30 cache')
+  })
+})
+
+describe('bundle: one file from a script and the modules it imports', () => {
+  const files = (dir: string, all: Record<string, string>) => {
+    for (const [name, text] of Object.entries(all)) {
+      mkdirSync(join(dir, name, '..'), { recursive: true })
+      writeFileSync(join(dir, name), text)
+    }
+  }
+
+  test('inlines each local module once, in order, in a scope of its own, and the result runs anywhere', (c) => {
+    const t = useTemp(c)
+    const src = join(t.home, 'src')
+    files(src, {
+      'main.ts': [
+        "#!/usr/bin/env node",
+        "/** The entry. */",
+        "import { basename } from 'node:path'",
+        "import { twice, label as name, type Shape } from './lib/a.ts'",
+        "import * as b from './lib/b.ts'",
+        "import type { Never } from './lib/types.ts'",
+        "const s: Shape = { n: twice(b.base) }",
+        "console.log(name, s.n, b.dollars(), basename('/x/y.ts'))",
+      ].join('\n') + '\n',
+      'lib/a.ts': [
+        "import { join } from 'node:path'",
+        "import { base } from './b.ts'",
+        "export type Shape = { n: number }",
+        "const pad = 'a'                       // the same name as b's: each module has its own scope",
+        "export function twice(x: number): number { return x * 2 + base - base }",
+        "const label = join(pad, 'b')",
+        "export { label }",
+      ].join('\n') + '\n',
+      'lib/b.ts': [
+        "const pad = 'b'",
+        "export const base = 21",
+        "export const dollars = () => '$&' + `${pad}$1`",
+      ].join('\n') + '\n',
+      'lib/types.ts': "export default {}\n",            // type-only: never read for code, so its default export is no trouble
+    })
+    const out = bundle(join(src, 'main.ts'))
+    assert.ok(out.startsWith('#!/usr/bin/env node\n// Built from'))
+    assert.equal(out.match(/^const __\S+ = \(\(\) => \{$/gm)?.length, 2, 'a.ts and b.ts, b.ts once')
+    assert.ok(out.indexOf('lib/b.ts') < out.indexOf('lib/a.ts'), 'a dependency comes first')
+    assert.ok(!out.includes('lib/types.ts'))
+    const away = join(t.home, 'elsewhere')
+    mkdirSync(away)
+    writeFileSync(join(away, 'built.mts'), out)
+    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', join(away, 'built.mts')], { encoding: 'utf8' })
+    assert.equal(r.stderr, '')
+    assert.equal(r.stdout, `${join('a', 'b')} 42 $&b$1 y.ts\n`)
+    assert.equal(bundle(join(away, 'built.mts')), out, 'building a built file changes nothing')
+  })
+
+  test("refuses what it can't inline, naming the file and line", (c) => {
+    const t = useTemp(c)
+    for (const [body, why] of [['export default 1', /m\.ts:2: can't inline `export default`/],
+      ["export { x } from './y.ts'", /can't inline `export \.\.\. from`/],
+      ['export let n = 1', /m\.ts:2: can't inline `export let`/],
+      ['export const { a } = { a: 1 }', /m\.ts:2: can't inline a destructured export/]] as [string, RegExp][]) {
+      files(t.home, { 'e.ts': "import { n } from './m.ts'\nconsole.log(n)\n", 'm.ts': `// m\n${body}\n`, 'y.ts': 'export const x = 1\n' })
+      assert.throws(() => bundle(join(t.home, 'e.ts')), why, body)
+    }
+  })
+
+  test('the status line builds, and its build has the engine inside', () => {
+    const out = bundle(join(SCRIPTS, 'statusline.ts'))
+    for (const m of ['agentarium/engine/currency.ts', 'agentarium/engine/pricing.ts', 'agentarium/engine/allowance.ts', 'agentarium/profile.ts']) {
+      assert.ok(out.includes(`// ---- ${m}\n`), m)
+    }
+    assert.ok(!out.includes('// ---- scripts/bundle.ts'), 'the bundler stays out of what it builds')
+    assert.equal(statusline.built(), out)
   })
 })
 
@@ -400,7 +545,12 @@ describe('status line install', () => {
     assert.ok(cmd().includes(copy))
     writeFileSync(copy, '// stale\n')
     assert.equal(run(['--sync']), '')
-    assert.ok(readFileSync(copy).equals(readFileSync(join(SCRIPTS, 'statusline.ts'))))
+    const installed = readFileSync(copy, 'utf8')
+    assert.equal(installed, bundle(join(SCRIPTS, 'statusline.ts')), 'built from the source and the engine')
+    assert.doesNotMatch(installed, /^import [^\n]*from '\.{1,2}\//m, 'nothing left to import from the plugin')
+    const before = statSync(copy).mtimeMs
+    assert.equal(run(['--sync']), '')
+    assert.equal(statSync(copy).mtimeMs, before, 'an up-to-date copy is left as it is')
     assert.ok(existsSync(join(copy, '..', 'model-prices.json')))
     assert.ok(run(['--status']).includes('claude status line: installed'))
     assert.ok(run(['--status']).includes('claude band row (desktop app, VS Code): on'))

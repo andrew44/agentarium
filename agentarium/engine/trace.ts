@@ -11,7 +11,7 @@
 import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs'
 
 import { int, isObj, parseTs, sha1, type Obj } from '../util.ts'
-import { tokenUsage, type TokenUsage } from './evidence.ts'
+import { apiUsage, tokenUsage, type TokenUsage } from './evidence.ts'
 import { usageCostUsd } from './pricing.ts'
 
 export type Step = {
@@ -70,13 +70,6 @@ export function resultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (Array.isArray(content)) return content.map((p) => (isObj(p) ? String(p.text ?? '') : String(p))).join('\n')
   return content === undefined || content === null ? '' : JSON.stringify(content)
-}
-
-function toUsage(u: Obj): TokenUsage {
-  const cc = isObj(u.cache_creation) ? u.cache_creation : {}
-  return tokenUsage({ inputTokens: int(u.input_tokens), outputTokens: int(u.output_tokens),
-    cacheCreationTokens: int(u.cache_creation_input_tokens), cacheReadTokens: int(u.cache_read_input_tokens),
-    cacheCreation1hTokens: int(cc.ephemeral_1h_input_tokens), fast: u.speed === 'fast' })
 }
 
 /** A stable key for "the same call": tool name plus its input with keys sorted. */
@@ -189,7 +182,7 @@ export function parseText(text: string, path = '', size = text.length, config?: 
       const turn = trace.turns[ti]
       if (msg.model && !String(msg.model).startsWith('<')) turn.model = String(msg.model)
       if (isObj(msg.usage)) {
-        turn.usage = toUsage(msg.usage)
+        turn.usage = apiUsage(msg.usage)
         turn.ctx = turn.usage.inputTokens + turn.usage.cacheCreationTokens + turn.usage.cacheReadTokens
       }
       for (const part of Array.isArray(msg.content) ? msg.content : []) {

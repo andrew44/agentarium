@@ -81,6 +81,7 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 | `AGENTARIUM_SOMMELIER_LEARN` | `on` | Use the threshold offsets (and applied tier swaps) that `agentarium router learn` wrote to `~/.agentarium/sommelier_learned.json`. `off` ignores them. |
 | `AGENTARIUM_CONTROLLER_TIMING` | `on` | The controller times each helper on every event (prompt, tool call, turn end ...) and keeps the last 20,000 step times in `controller_events`, for `agentarium doctor` and the dashboard's Hook overhead panel. `off` records nothing. |
 | `AGENTARIUM_CONTROLLER_SLOW_MS` | `150` | `agentarium doctor` and the dashboard flag a helper whose median time on an event is at least this many milliseconds. |
+| `AGENTARIUM_CONTROLLER_STEP_MS` | per event | The longest the controller waits for one helper, in milliseconds, on every event. By default 3,000 on a tool call or notification, 5,000 on a prompt or subagent end, 10,000 at session start or compaction and 20,000 at turn end or session end. A helper still waiting at its limit is left behind and its decisions dropped, so the others still answer in time. `0` waits for every helper, up to 2 seconds before the hook's own timeout. |
 | `AGENTARIUM_CONTROLLER_SKIP` | none | Helpers the controller leaves out entirely, on every event, e.g. `parrot,blinkers`. Each helper's own switch is usually what you want instead. |
 | `AGENTARIUM_PROFILE` | none | `frugal`, `balanced` or `quality` (see [Profiles](#profiles-and-the-config-file)). Wins over the budget phase, `"projects"` and `"profile"` in config.json. |
 | `AGENTARIUM_BUDGET_PROFILE` | none | Opt in to a profile for a tight day, e.g. `frugal`: once today's budget passes `AGENTARIUM_BUDGET_WARN`, it applies for the rest of the day, from the next prompt. |
@@ -131,7 +132,7 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 | `AGENTARIUM_PARROT_MIN` | `3` | Different sessions a phrase must appear in before parrot mentions it (2 to 50). |
 | `AGENTARIUM_FISHINGROD` | `on` | Lessons in the notices (hold-up, ballast, parrot, haggle, sommelier, doggybag, budget): `on` (the why and what to do next time, then a one-line pointer), `always` (the full lesson every time) or `off`. |
 | `AGENTARIUM_FISHINGROD_TIMES` | `3` | How many times each lesson is shown in full before it shrinks to a pointer (at most once per session; 0 to 100). |
-| `AGENTARIUM_PLAN` | (none) | Your Claude plan for all-you-can-eat: `api` (pay-as-you-go), `pro`, `max5`, `max20`, or an id you added in `~/.agentarium/plans.json`. |
+| `AGENTARIUM_PLAN` | (none) | Your Claude plan for all-you-can-eat: `api` (pay-as-you-go), `pro`, `max5`, `max20`, `enterprise`, or an id you added in `~/.agentarium/plans.json`. On `api` and `enterprise` it also suggests a monthly spend cap. |
 
 ### Intelligence engine
 
@@ -207,7 +208,7 @@ Score thresholds go in `~/.agentarium/router.json` as `"thresholds": {"MEDIUM": 
 | `AGENTARIUM_PREMIUM` | `block` | The Copilot premium guard: `block` pauses the next prompt once the allowance is used up (send it again to carry on), `warn` shows a notice, `off`. Copilot ignores prompt-hook output today, so until it honours it the guard only records `would-pause` in `premium_events`. |
 | `AGENTARIUM_COPILOT_MULTIPLIER` | `1` | Premium requests one prompt costs on a Copilot model that `AGENTARIUM_COPILOT_MULTIPLIERS` doesn't name, or when the model isn't known. |
 | `AGENTARIUM_COPILOT_MULTIPLIERS` | none | Per-model multipliers, e.g. `claude-haiku-4.5=0.33,gpt-4.1=0,claude-opus=10`. A key matches any model id that contains it; the longest wins. Take the figures from GitHub's page for your plan. Under Copilot Fusion the key for the model it routed to applies. |
-| `AGENTARIUM_COPILOT_HOME` | `COPILOT_HOME`, else `~/.copilot` | Where Copilot CLI keeps `session-state/` and `config.json`, read for the session's model. |
+| `AGENTARIUM_COPILOT_HOME` | `COPILOT_HOME`, else `~/.copilot` | Where Copilot CLI keeps `session-state/` and `config.json`, read for the session's model and by doggybag for the session's events. |
 | `AGENTARIUM_HOME` | `~/.agentarium` | The data folder: the database (unless `AGENTARIUM_DB` says otherwise) and the status line, router, plan, provider and profile settings (`config.json`). |
 
 ### Runtime and install

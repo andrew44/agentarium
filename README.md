@@ -253,6 +253,7 @@ Every automatic helper has a switch, and every switch is an environment variable
 | 🍷 sommelier, your eval set | `AGENTARIUM_SOMMELIER_EVAL` | `hash` (keep each miss as a labelled case: hash and score) · `text` (the wording too) · `off` |
 | 🎛️ the controller | `AGENTARIUM_CONTROLLER_SKIP` | none · a list of prompt-time helpers to leave out, e.g. `parrot,blinkers` |
 | 🎛️ the controller, timing | `AGENTARIUM_CONTROLLER_TIMING` | `on` (time each prompt-time helper; `agentarium doctor` flags one that slows every prompt) · `off` |
+| 🎛️ the controller, step limit | `AGENTARIUM_CONTROLLER_STEP_MS` | per event (3 s on a tool call, 5 s on a prompt, 20 s at turn end) · milliseconds for every step · `0` (no limit) |
 | 🐙 Copilot allowance | `AGENTARIUM_COPILOT_ALLOWANCE` | not set · your monthly premium requests (e.g. `300`); `AGENTARIUM_COPILOT_MULTIPLIERS` per model (e.g. `claude-haiku-4.5=0.33,gpt-4.1=0`), `AGENTARIUM_COPILOT_MULTIPLIER` for the rest |
 | 🐙 Copilot allowance guard | `AGENTARIUM_PREMIUM` | `block` (pause the prompt once the allowance is used up, as soon as Copilot honours prompt-hook output; until then it only records) · `warn` · `off` |
 | 💳 budget | `AGENTARIUM_BUDGET_MODE` | `block` (pause at 100%) · `warn` (notices only) · `off`. Does nothing until you set `AGENTARIUM_BUDGET_DAILY`, `AGENTARIUM_BUDGET_SESSION` or `AGENTARIUM_BUDGET_MONTHLY` (an allowance spread over the working days left). |
@@ -338,7 +339,7 @@ sommelier picks the model; the controller runs it with budget, haggle and the gu
 | 📊 | **[spend-report](docs/reference.md#spend-report)** | "Spend report" gets you the week's spend, OPEX vs CAPEX, costliest sessions, and three ways to spend less. | skill | ✅ | ❌ |
 | 🧑‍🏫 | **[coach](docs/reference.md#coach)** | Reads your conversation and tells you where tokens were wasted, with the fixes and a rewrite of your weakest prompt. | skill | ✅ | ❌ |
 | 🔮 | **[crystal-ball](docs/reference.md#crystal-ball)** | Simulates a team's monthly AI spend across every model and provider before you adopt an agentic workflow. | skill + tool | ✅ | ✅ |
-| 🍽️ | **[all-you-can-eat](docs/reference.md#all-you-can-eat)** | Your month of work at API prices against pay-as-you-go, Pro and Max, with the bursts where usage limits bite. | skill + tool | ✅ | ❌ |
+| 🍽️ | **[all-you-can-eat](docs/reference.md#all-you-can-eat)** | Your month of work at API prices against pay-as-you-go, Pro and Max, with the bursts where usage limits bite. On Enterprise or pay-as-you-go, the monthly spend cap to set, in $, £ or €. | skill + tool | ✅ | ❌ |
 | 🏪 | **[bazaar](docs/reference.md#bazaar)** | Prices your actual workload (input, output and cached tokens) across providers, weighs quality, latency and availability, and recommends the best value per successful task. | skill + tool | ✅ | ❌ |
 | 🧪 | **[dry-run](docs/reference.md#dry-run)** | Prices a skill, plugin or MCP server: the tokens it adds to every request and what that comes to a month at your own pace. | skill + tool | ✅ | ❌ |
 | ⚖️ | **[rate-my-prompt](docs/reference.md#rate-my-prompt)** (alias **judge**) | Scores a prompt out of 10 on five cost criteria (points at the code, says what done looks like, one bounded task, no padding, asks for lean output), gives the fix for each weak one and a tighter rewrite. | skill + tool | ✅ | ✅ |
@@ -573,6 +574,13 @@ The cache was rebuilt 7 times, costing £2.10 more than warm reads; £1.85 of it
 you:            am I on the right plan? I'm on Max 20x.
 all-you-can-eat:   Max 20x costs £160, but your work came to about £58 a month at API prices (36% of the price).
                 Max 5x at £80 would still cost more than you use: about £80 a month back.
+```
+
+On Enterprise (`--plan enterprise`) it suggests the monthly spend cap to ask your admin for: your busiest month plus a quarter, as a round figure in your currency.
+
+```text
+all-you-can-eat:   A monthly spend cap of £250 fits your use: your busiest month came to £194 at API prices,
+                and 25% on top covers a heavy month while still stopping a runaway one.
 ```
 
 ### The dashboard shows where it all went, and what agentarium saved

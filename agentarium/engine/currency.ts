@@ -1,13 +1,12 @@
 /**
  * Display currency (USD, EUR or GBP) for every money figure agentarium shows.
  *
- * The block below is identical to the one in scripts/statusline.ts, which must stay a single
- * self-contained file; tests/features.test.ts checks they agree. All costs are computed in USD
- * (agentarium/engine/pricing.ts) and converted only for display or for comparing with a limit.
+ * The status line uses this module too (scripts/bundle.ts builds its installed copy). All costs are
+ * computed in USD (agentarium/engine/pricing.ts) and converted only for display or for comparing
+ * with a limit.
  */
 import { cfg as loadCfg } from './pricing.ts'
 
-// BEGIN CURRENCY
 // Display currency: USD, EUR or GBP (default). Chosen by AGENTARIUM_CURRENCY, then "currency" in
 // statusline.json; "$", "€", "£", "usd", "euro", "pounds" ... are accepted too. Prices are in USD
 // and converted at the rate in AGENTARIUM_USD_EUR / AGENTARIUM_USD_GBP, then "usd_eur" /
@@ -52,7 +51,6 @@ export function formatMoney(amount: unknown, symbol: string): string {
   const digits = Math.abs(a) > 25 ? 0 : 2
   return sign + symbol + Math.abs(a).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
-// END CURRENCY
 
 /** [code, symbol, rate per USD] from the environment and ~/.agentarium/statusline.json. */
 export function current(config?: Record<string, any> | null): [string, string, number] {

@@ -114,11 +114,14 @@ export type Subscription = {
   order: number
   /** Platform features the handler needs. On a platform without one the handler is skipped, never simulated. */
   requires?: readonly Capability[]
-  /** Arguments after the script name when the handler runs in a process of its own (scripts that must stay
-   *  self-contained, such as statusline.ts). The dispatcher never runs these in-process. */
+  /** Arguments after the script name when the handler runs in a process of its own (a script with no mod
+   *  handlers, such as statusline.ts). The dispatcher never runs these in-process. */
   process?: string
   /** Seconds the platform should allow, when more than the event's default. */
   timeout?: number
+  /** Milliseconds this step may take before the controller stops waiting for it, when the event's
+   *  default (core/limits.ts STEP_LIMITS) doesn't suit it. */
+  limitMs?: number
   /** A prompt handler that can pause the prompt (for `controller.ts explain` and the docs). */
   pauses?: boolean
 }

@@ -29,8 +29,8 @@ function sonnetMsg(mid: string, usage: object = SONNET) {
 }
 
 describe('pricing', () => {
-  test('the engine and the status line agree for every model', () => {
-    // statusline.ts keeps its own copy of the lookup (it is installed as a single file).
+  test("a transcript's usage object and the engine's TokenUsage are priced the same, for every model", () => {
+    // the status line prices the usage object as the transcript has it (evidence.ts apiUsage)
     const models = Object.keys(JSON.parse(readFileSync(join(ROOT, 'data', 'model-prices.json'), 'utf8')).models)
     const names = [...models, 'claude-opus-4-1-20250805', 'Opus 5.5', 'claude-opus-5-5[1m]', 'gpt-5', 'mystery', 'claude-fable-5-9',
       'us.anthropic.claude-sonnet-4-5-20250929-v1:0', 'claude-haiku-5-5']
@@ -100,13 +100,15 @@ describe('pricing', () => {
 describe('currency', () => {
   const clean: Env = { AGENTARIUM_HOME: '/nonexistent', AGENTARIUM_CURRENCY: undefined, AGENTARIUM_USD_GBP: undefined, AGENTARIUM_USD_EUR: undefined }
 
-  test('the block matches the status line copy', () => {
-    const block = (path: string) => {
-      const text = readFileSync(path, 'utf8')
-      const start = text.indexOf('\n', text.indexOf('// BEGIN CURRENCY')) + 1
-      return text.slice(start, text.indexOf('// END CURRENCY'))
+  test('the status line uses the engine, not copies of it', () => {
+    assert.equal(statusline.currency, currency.currency)
+    assert.equal(statusline.formatMoney, currency.formatMoney)
+    assert.equal(statusline.ratesFor, pricing.ratesFor)
+    assert.equal(statusline.claudeModelId, pricing.claudeModelId)
+    const source = readFileSync(join(SCRIPTS, 'statusline.ts'), 'utf8')
+    for (const copy of ['CURRENCY_ALIASES =', 'function periodOf', 'function workingDaysLeft', 'FAMILY_FIRST =', 'function loadModelPrices']) {
+      assert.ok(!source.includes(copy), `statusline.ts has its own ${copy}`)
     }
-    assert.equal(block(join(ROOT, 'agentarium', 'engine', 'currency.ts')), block(join(SCRIPTS, 'statusline.ts')))
   })
 
   test('choice and aliases', () => withEnv(clean, () => {
@@ -724,21 +726,6 @@ describe('monthly allowance', () => {
     assert.deepEqual([capped.cap, capped.note], [20, null])
     assert.equal(budget.dailyCap(db, budget.limits({ daily: 20 }), 1, '£', at)!.cap, 20)
     assert.equal(budget.dailyCap(db, budget.limits({}), 1, '£', at), null)
-  })
-
-  test('the status line agrees with the engine', async () => {
-    const envs = [{}, { AGENTARIUM_BUDGET_RESET_DAY: '31', AGENTARIUM_BUDGET_WORKDAYS: 'sun-thu' },
-      { AGENTARIUM_BUDGET_RESET_DAY: '15', AGENTARIUM_BUDGET_DAYS_OFF: '2026-12-20..2027-01-02,2027-02-01' }]
-    for (const e of envs) {
-      await withEnv({ AGENTARIUM_BUDGET_RESET_DAY: undefined, AGENTARIUM_BUDGET_WORKDAYS: undefined, AGENTARIUM_BUDGET_DAYS_OFF: undefined, ...e }, () => {
-        const a = allowance.calendar(), b = statusline.allowanceCalendar()
-        assert.deepEqual(b, a)
-        for (let x = day('2026-11-01'); x < day('2027-04-01'); x.setDate(x.getDate() + 3)) {
-          assert.deepEqual(statusline.periodOf(x, a.resetDay), allowance.periodOf(x, a.resetDay))
-          assert.equal(statusline.workingDaysLeft(x, b), allowance.workingDaysLeft(x, a))
-        }
-      })
-    }
   })
 
   test('the status line shows what is left of today\'s share', () => withEnv({ AGENTARIUM_BUDGET_DAILY: undefined,

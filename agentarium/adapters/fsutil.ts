@@ -1,5 +1,5 @@
 /** Small filesystem helpers the adapters share (no platform logic here). */
-import { readdirSync, statSync } from 'node:fs'
+import { readdirSync, statSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 
 export function isFile(p: string): boolean {
@@ -18,19 +18,18 @@ export function isDir(p: string): boolean {
   }
 }
 
-/** Every file under `dir` (recursively) whose path, relative to `dir`, satisfies `match`. */
-export function findFiles(dir: string, match: (rel: string) => boolean, limit = Infinity): string[] {
-  const out: string[] = []
-  let entries: string[]
+const SKIP = new Set(['.git', 'node_modules'])
+
+/** `dir` and every folder under it, at most `depth` levels down and never inside .git or node_modules, each with
+ *  its entries. An entry says what it is, so nothing is stat'ed on the way. */
+export function* folders(dir: string, depth: number): Generator<[string, Dirent[]]> {
+  let entries: Dirent[]
   try {
-    entries = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    entries = readdirSync(dir, { withFileTypes: true })
   } catch {
-    return out
+    return
   }
-  for (const rel of entries) {
-    if (out.length >= limit) break
-    const norm = rel.replaceAll('\\', '/')
-    if (match(norm) && isFile(join(dir, rel))) out.push(join(dir, rel))
-  }
-  return out
+  yield [dir, entries]
+  if (depth <= 0) return
+  for (const e of entries) if (e.isDirectory() && !SKIP.has(e.name)) yield* folders(join(dir, e.name), depth - 1)
 }
