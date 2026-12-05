@@ -33,6 +33,7 @@ import { argValue, isMain, type Obj } from '../agentarium/util.ts'
 import { hook } from './mods.ts'
 
 const TAIL_BYTES = 3 * 1024 * 1024        // loops are recent: the last 3 MB of a transcript is plenty
+const KEEP_CALLS = 5_000                  // Copilot calls remembered across all sessions
 
 function options(): Options {
   const n = (name: string, d: number) => {
@@ -61,6 +62,8 @@ function copilotLoop(dbPath: string, sid: string, name: string, args: Obj, o: Op
     db.exec('CREATE TABLE IF NOT EXISTS groundhog_calls(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, call_key TEXT)')
     const rows = db.all('SELECT call_key FROM groundhog_calls WHERE session_id=? ORDER BY id DESC LIMIT ?', sid, o.repeat - 1)
     db.run('INSERT INTO groundhog_calls(session_id, call_key) VALUES(?,?)', sid, key)
+    // only the last few calls of a session matter; unpruned, a new session's lookup scans every call ever made
+    db.run('DELETE FROM groundhog_calls WHERE id <= (SELECT MAX(id) FROM groundhog_calls) - ?', KEEP_CALLS)
     return rows.map((r) => r.call_key)
   })
   if (recent.length < o.repeat - 1 || recent.some((k) => k !== key)) return null

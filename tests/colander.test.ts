@@ -181,6 +181,9 @@ describe('colander: adapters', () => {
     assert.deepEqual(cp.toolOutput({ tool_result: { result_type: 'success', text_result_for_llm: 'y' } }), { stdout: 'y', stderr: '' })
     assert.deepEqual(cp.replaceOutput({ toolResult: { resultType: 'success', textResultForLlm: 'long' } }, out),
       { modifiedResult: { resultType: 'success', textResultForLlm: 'short' } })
+    // the snake_case result it read the output from keeps its other fields too
+    assert.deepEqual(cp.replaceOutput({ tool_result: { result_type: 'success', text_result_for_llm: 'long', session_log: 'l' } }, out),
+      { modifiedResult: { result_type: 'success', text_result_for_llm: 'long', session_log: 'l', resultType: 'success', textResultForLlm: 'short' } })
     assert.equal(getAdapter('vscode').replaceOutput({ tool_response: { stdout: 'a' } }, out), null)
   })
 })

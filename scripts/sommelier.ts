@@ -121,6 +121,7 @@ import * as store from '../agentarium/engine/store.ts'
 import * as trace from '../agentarium/engine/trace.ts'
 import { withDb, type Db } from '../agentarium/engine/db.ts'
 import * as outcome from '../agentarium/services/outcome.ts'
+import { threshold } from '../agentarium/services/policy.ts'
 import * as telemetry from '../agentarium/services/telemetry.ts'
 import { argValue, errText, isMain, isObj, logErr, now, readStdin, sha1, type Obj } from '../agentarium/util.ts'
 import { hook } from './mods.ts'
@@ -977,7 +978,7 @@ export class Router {
     this.cfg = cfg ?? loadConfig()
     this.pressure = opts.pressure ?? budgetPressure
     this.match = new Set(env('AGENTARIUM_ROUTER_MODELS', 'sommelier,auto').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean))
-    this.stickyTokens = Number.parseInt(env('AGENTARIUM_ROUTER_STICKY_TOKENS'), 10) || 20000
+    this.stickyTokens = threshold('AGENTARIUM_ROUTER_STICKY_TOKENS', 20_000, { min: 0 })   // 20,000 is 20000, not 20
     this.fallback = resolveModel(env('AGENTARIUM_ROUTER_FALLBACK') || this.cfg.tiers.COMPLEX)
   }
 

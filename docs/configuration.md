@@ -106,7 +106,7 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 | `AGENTARIUM_BUDGET_RESET_DAY` | `1` | Day of the month the allowance resets (`1` to `31`; a day past the end of a short month means its last day). |
 | `AGENTARIUM_BUDGET_WORKDAYS` | `mon-fri` | The days you work, e.g. `mon-sat`, `sun-thu`, `mon,wed,fri` or `all`. |
 | `AGENTARIUM_BUDGET_DAYS_OFF` | none | Holidays that don't count as working days: dates or ranges, e.g. `2026-12-24..2026-12-31,2027-01-04`. |
-| `AGENTARIUM_BUDGET_WARN` | `80` | Percent of a limit at which budget shows a notice. |
+| `AGENTARIUM_BUDGET_WARN` | `80` | Percent of a limit at which budget shows a notice (`70` or `70%`). |
 | `AGENTARIUM_BUDGET_MODE` | `block` | `block`, `warn` (notices only) or `off`. |
 
 ### Value, waste and quality
@@ -115,7 +115,7 @@ A lower-case key is the setting's name without `AGENTARIUM_` (`budget_daily` = `
 |---|---|---|
 | `AGENTARIUM_BANGFORBUCK` | `on` | `off` stops bang-for-buck writing the ledger at the end of each turn (waistline and haggle then have no history to learn from). |
 | `AGENTARIUM_HAGGLE` | `quote` | `quote` (quote substantial tasks, warn past the estimate and cap, enforce only prices you set with `haggle £X:`), `strict` (enforce every quote's cap) or `off`. |
-| `AGENTARIUM_HAGGLE_MIN` | `0.50` | Smallest estimate, in your currency, that gets a contract (complex prompts always do). |
+| `AGENTARIUM_HAGGLE_MIN` | `0.50` | Smallest estimate, in your currency, that gets a contract (complex prompts always do). `0` quotes every task of six words or more. |
 | `AGENTARIUM_HAGGLE_CAP_X` | `2` | An automatic contract's cap is this many times the estimate. |
 | `AGENTARIUM_GROUNDHOG` | `block` | `block` (refuse a looping call, at most twice, then let it through and tell you), `interrupt` (refuse once, then end the turn), `warn` or `off`. |
 | `AGENTARIUM_GROUNDHOG_REPEAT` | `3` | groundhog catches the Nth identical call with nothing changed in between. |

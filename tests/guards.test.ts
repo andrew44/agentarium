@@ -178,6 +178,27 @@ describe('diet: what calls actually print', () => {
     assert.equal(diet.sizeKind(toolCall('Read', TOOL_READ, { path: '/w/data/Report.JSON' })), 'read .json')
   })
 
+  test('files a compound command under the program that printed, not the cd before it', () => {
+    const sh = (command: string) => diet.sizeKind(toolCall('Bash', TOOL_SHELL, { command }))
+    assert.equal(sh('cd /w/repo && terraform plan'), 'terraform')
+    assert.equal(sh('export CI=1; cd app && ./node_modules/.bin/jest'), 'jest')
+    assert.equal(sh('mkdir -p out 2>/dev/null && make'), 'make')
+    assert.equal(sh('npm test 2>&1'), 'npm')                         // both streams still reach the model
+    assert.equal(sh('cd /w/repo && terraform plan # diet-ok'), null)
+    assert.equal(sh('cd /w/repo && terraform plan | head'), null)
+    assert.equal(sh('npm ci && npm test'), null)                     // two programs: whose output is it?
+    assert.equal(sh('cd /w/repo'), null)
+  })
+
+  test('a quiet step is never stopped by habit, even with a size filed under it', () => {
+    const cd = toolCall('Bash', TOOL_SHELL, { command: 'cd /w/repo && git status' })
+    assert.equal(diet.check(cd, null, { cd: 300 * 1024 }), null)
+    assert.equal(diet.learnable('cd'), false)
+    assert.equal(diet.learnable('read .json'), false)
+    assert.equal(diet.learnable('terraform'), true)
+    assert.equal(diet.check(toolCall('Bash', TOOL_SHELL, { command: 'git log 2>&1' }), null)?.rule, 'unbounded-git-log')
+  })
+
   test('a program that floods the context here gets the same treatment as the built-in rules', () => {
     const call = toolCall('Bash', TOOL_SHELL, { command: 'terraform plan' })
     assert.equal(diet.check(call, null, {}), null)

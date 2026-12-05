@@ -46,7 +46,7 @@ export const MODS: readonly ModDefinition[] = [
     id: 'budget', summary: 'pauses the prompt once a daily, session or monthly limit is reached',
     settings: [{ env: 'AGENTARIUM_BUDGET_MODE', about: 'block, warn or off', default: 'block', values: ['block', 'warn', 'off'] },
       num('AGENTARIUM_BUDGET_DAILY', 'limit per calendar day', 0), num('AGENTARIUM_BUDGET_SESSION', 'limit per session', 0),
-      num('AGENTARIUM_BUDGET_MONTHLY', 'allowance per billing period', 0), num('AGENTARIUM_BUDGET_WARN', 'percent of a limit for a notice', 80),
+      num('AGENTARIUM_BUDGET_MONTHLY', 'allowance per billing period', 0), num('AGENTARIUM_BUDGET_WARN', 'percent of a limit for a notice', 80, 1),
       { env: 'AGENTARIUM_BUDGET_PROFILE', about: 'profile for the rest of the day past the warning', default: '' },
       num('AGENTARIUM_BUDGET_RESET_DAY', 'day of the month the allowance resets', 1, 1),
       { env: 'AGENTARIUM_BUDGET_WORKDAYS', about: 'days the monthly allowance is spread over', default: '' },

@@ -63,8 +63,9 @@ export function dailyCap(db: Db, l: Limits, rate: number, symbol: string, d: Dat
     note: `${m(left)} of the ${m(l.monthly)} monthly allowance left over ${days} working day${days === 1 ? '' : 's'} to ${end}` }
 }
 
+/** A positive amount or percentage, written any way `agentarium doctor` accepts (£20, 1,500, 70%); else null. */
 function num(name: string): number | null {
-  const raw = (process.env[name] ?? '').trim().replace(/^[£€$]+/, '').replaceAll(',', '')
+  const raw = (process.env[name] ?? '').trim().replace(/^[£€$]+/, '').replaceAll(',', '').replace(/%$/, '')
   const v = raw ? Number(raw) : NaN
   return Number.isFinite(v) && v > 0 ? v : null
 }
