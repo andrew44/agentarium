@@ -264,6 +264,7 @@ Every automatic helper has a switch, and every switch is an environment variable
 | 🥡 doggybag | `AGENTARIUM_DOGGYBAG` | `on` · `off` (no packing, no watching) |
 | 🥡 doggybag, loading the note | `AGENTARIUM_DOGGYBAG_INJECT` | `1` (a new session or `/clear` loads it) · `0` (only says it's there) |
 | 🥡 doggybag, the first cold prompt | `AGENTARIUM_DOGGYBAG_COLD` | `warn` · `block` (pause once) · `off` |
+| 🥡 doggybag, the next prompt | `AGENTARIUM_DOGGYBAG_SUGGEST` | `on` (offer `/clear` in the prompt box once a note is packed) · `off` |
 | 🦫 groundhog | `AGENTARIUM_GROUNDHOG` | `block` · `interrupt` (end the turn) · `warn` · `off` |
 | 🐴 blinkers | `AGENTARIUM_BLINKERS` | `ask` (confirm out-of-scope edits) · `block` · `warn` · `off` |
 | 🤝 haggle | `AGENTARIUM_HAGGLE` | `quote` (quote and warn; enforce only prices you set) · `strict` (enforce every quote) · `off` |
@@ -323,7 +324,7 @@ sommelier picks the model; the controller runs it with budget, haggle and the gu
 | 🦫 | **[groundhog](docs/reference.md#groundhog)** | Catches the AI going round in circles (the same call again, a command failing over and over, edits made and undone) and makes it change strategy. | hook + skill | ✅ | ✅ |
 | 🐴 | **[blinkers](docs/reference.md#blinkers)** | Spots unrequested docs, tests, dependency and config changes, unrelated refactors and stray files, and asks before expanding the scope. | hook + skill | ✅ | ✅ |
 | ⚓ | **[ballast](docs/reference.md#ballast)** | Notices when you start a new task in a heavy conversation and says what the old context costs per step, with `/clear` or `/compact` as the way out. | hook + skill | ✅ | ❌ |
-| 🥡 | **[doggybag](docs/reference.md#doggybag)** | Packs a free "where we got to" note into `.doggybag/` in your project just before the cache goes cold; `/clear` picks it straight back up. It packs one before compaction too, and loads it back after, for the file names and decisions a summary drops. | hook | ✅ | ✅ |
+| 🥡 | **[doggybag](docs/reference.md#doggybag)** | Packs a free "where we got to" note into `.doggybag/` in your project just before the cache goes cold, then offers `/clear` in the prompt box, which picks it straight back up. It packs one before compaction too, and loads it back after, for the file names and decisions a summary drops. | hook | ✅ | ✅ |
 | 🦜 | **[parrot](docs/reference.md#parrot)** | Spots the rules, corrections and prompts you repeat session after session (hashes only) and turns each into a CLAUDE.md line or a slash command. | hook + skill | ✅ | ❌ |
 | 🎣 | **[fishingrod](docs/reference.md#fishingrod)** | The first 3 times each notice above comes up, it also says why it costs what it does and what to type next time, then shrinks to a pointer. `agentarium fishingrod` lists every lesson. | tool | ✅ | ❌ |
 | 💥 | **[cache-buster](docs/reference.md#cache-buster)** | Before an edit to CLAUDE.md (or a file it imports), settings, the MCP server list or a skill mid-session, prices the cache rebuild it causes and lets you decide. `ask` confirms first. | hook + skill | ✅ | ❌ |
@@ -430,7 +431,7 @@ Warnings, deprecations, skipped tests and anything that failed stay in. The same
 
 ### doggybag packs a note before the cache goes cold
 
-After a break of more than five minutes the prompt cache expires, and the next prompt pays to write the whole conversation to it again. Sixty seconds before that happens, doggybag packs `.doggybag/latest.md` in your project (branch, changes, tasks, last requests) using **plain code, zero tokens**. The folder ignores itself in git. Come back, and your next prompt tells you:
+After a break of more than five minutes the prompt cache expires, and the next prompt pays to write the whole conversation to it again. Sixty seconds before that happens, doggybag packs `.doggybag/latest.md` in your project (branch, changes, tasks, last requests) using **plain code, zero tokens**. The folder ignores itself in git. Come back, and the prompt box already offers `/clear`: Tab and Enter, and the new session starts from the note. Type a prompt instead, and it tells you:
 
 ```text
 doggybag: the prompt cache went cold 42 min ago, so this prompt re-writes about 180,000 tokens (about £0.71).

@@ -122,7 +122,8 @@ export const MODS: readonly ModDefinition[] = [
       { env: 'AGENTARIUM_DOGGYBAG_INJECT', about: 'a new session loads the latest note', default: '1', values: ['1', 'on', 'yes', 'true', '0', 'off', 'no', 'false'] },
       { env: 'AGENTARIUM_DOGGYBAG_COLD', about: 'warn, block or off on a cold prompt', default: 'warn', values: ['warn', 'block', 'off'] },
       num('AGENTARIUM_DOGGYBAG_COLD_MIN_TOKENS', 'only above this context', 20_000), num('AGENTARIUM_DOGGYBAG_MAX_AGE_H', 'hours a note is offered', 24),
-      num('AGENTARIUM_DOGGYBAG_KEEP', 'notes kept per folder', 10, 1)],
+      num('AGENTARIUM_DOGGYBAG_KEEP', 'notes kept per folder', 10, 1),
+      onOff('AGENTARIUM_DOGGYBAG_SUGGEST', 'offer /clear in the prompt box once a note is packed')],
     tables: ['doggybag_events'],
     hooks: [
       { event: 'session_start', run: 'start', platforms: CLAUDE, order: 10 },

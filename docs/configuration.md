@@ -169,7 +169,8 @@ Score thresholds go in `~/.agentarium/router.json` as `"thresholds": {"MEDIUM": 
 | `AGENTARIUM_DOGGYBAG_MAX_AGE_H` | `24` | Hours a doggybag is offered to a new session for. |
 | `AGENTARIUM_DOGGYBAG_INJECT` | `1` | A new session or `/clear` loads the folder's latest doggybag, and compaction loads back the one packed just before it. `0` only tells you it exists. |
 | `AGENTARIUM_DOGGYBAG_COLD` | `warn` | On the first prompt after the cache went cold: `warn`, `block` (pause once) or `off`. |
-| `AGENTARIUM_DOGGYBAG_COLD_MIN_TOKENS` | `20000` | Stay quiet about cold prompts in sessions smaller than this. |
+| `AGENTARIUM_DOGGYBAG_COLD_MIN_TOKENS` | `20000` | Stay quiet about cold prompts in sessions smaller than this, and don't suggest `/clear` when their cache goes cold. |
+| `AGENTARIUM_DOGGYBAG_SUGGEST` | `on` | Once a doggybag is packed, the prompt box offers `/clear` as your next prompt (Tab takes it), in Claude Code with the plugin's mod. `off` leaves the prompt box to Claude Code. |
 
 ### till and data
 

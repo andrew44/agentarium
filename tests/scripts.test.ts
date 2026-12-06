@@ -316,6 +316,29 @@ describe('doggybag', () => {
     assert.ok(/- recent: `[0-9a-f]+ first commit`/.test(note))
   })
 
+  test('a packed note says what to offer next: /clear, unless it is no use', async () => {
+    assert.equal(doggybag.suggestion('cache-expiring', 50_000), '/clear')
+    assert.equal(doggybag.suggestion('cache-expired', 50_000), '/clear')
+    assert.equal(doggybag.suggestion('manual', 10), '/clear')                   // asked for: whatever its size
+    assert.equal(doggybag.suggestion('cache-expiring', 19_999), null)           // too small to be worth leaving
+    for (const reason of ['compact', 'auto-compact', 'session-end']) assert.equal(doggybag.suggestion(reason, 50_000), null)
+    await withEnv({ AGENTARIUM_DOGGYBAG_COLD_MIN_TOKENS: '0' }, () => assert.equal(doggybag.suggestion('cache-expiring', 10), '/clear'))
+    await withEnv({ AGENTARIUM_DOGGYBAG_SUGGEST: 'off' }, () => assert.equal(doggybag.suggestion('manual', 50_000), null))
+  })
+
+  test('the metadata carries the suggestion, where `where` says it is', (c) => {
+    const { t, cwd, transcript } = setup(c)
+    const path = transcript('2026-01-01T00:00:00Z')
+    const m = doggybag.pack({ session_id: 'sess', cwd, transcript_path: path }, 'claude-code', 'cache-expiring')!
+    const metaPath = m.path.replace(/\.md$/, '.json')
+    assert.equal(JSON.parse(readFileSync(metaPath, 'utf8')).suggest, '/clear')   // 50,110 tokens of context
+    const where = (env: Env) => runScript('doggybag.ts', ['where'], { env, input: JSON.stringify({ session_id: 'sess', cwd }) })
+    const p = where(t.env())
+    assert.deepEqual([p.status, p.stderr], [0, ''])
+    assert.equal(JSON.parse(p.stdout).meta, metaPath)
+    assert.equal(where(t.env({ AGENTARIUM_DOGGYBAG: 'off' })).stdout, '')      // nothing to watch
+  })
+
   test('session end packs in the background, and before answering on /clear', async (c) => {
     const { cwd, transcript } = setup(c)
     const path = transcript('2026-01-01T00:00:00Z')

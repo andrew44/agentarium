@@ -128,8 +128,9 @@ test('in the terminal alone the timer does nothing: the CLI status line has it',
   const { runs, status } = engine(on, ['terminal'], '{"show":false}')
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.advance(10_000)
-  expect(runs.length).toBe(1)                     // the session.start read, nothing per tick
-  expect(runs[0]?.argv).not.toContain('--band')   // and the after-reply message isn't silenced
+  const reads = runs.filter(r => r.argv.includes('statusline.ts'))
+  expect(reads.length).toBe(1)                    // the session.start read, nothing per tick
+  expect(reads[0]?.argv).not.toContain('--band')  // and the after-reply message isn't silenced
   expect(status).toEqual([])
 })
 

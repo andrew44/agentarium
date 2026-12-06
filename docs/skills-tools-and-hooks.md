@@ -374,13 +374,13 @@ sequenceDiagram
 
 ### doggybag
 
-**What it does.** Just before the prompt cache expires, packs a short "where we got to" note into your project at `.doggybag/latest.md` (the folder ignores itself in git): branch and changes, tasks, your last requests, files edited, recent commands, and how to carry on. No model is called, so it costs nothing. If you come back after the cache went cold, your next prompt makes sure it's packed and tells you what carrying on cold would cost; `/clear` (or a new session in the folder) loads it automatically.
+**What it does.** Just before the prompt cache expires, packs a short "where we got to" note into your project at `.doggybag/latest.md` (the folder ignores itself in git): branch and changes, tasks, your last requests, files edited, recent commands, and how to carry on. No model is called, so it costs nothing. Once it's packed, Claude Code's prompt box offers `/clear` as your next prompt (Tab takes it). If you come back after the cache went cold, your next prompt makes sure it's packed and tells you what carrying on cold would cost; `/clear` (or a new session in the folder) loads it automatically.
 
-**Reach for it when:** you step away from a session for more than a few minutes and plan to come back. Instead of carrying on in the cold session (which re-writes the whole conversation into the cache), type `/clear` and keep going. Need one now? `agentarium doggybag`.
+**Reach for it when:** you step away from a session for more than a few minutes and plan to come back. Instead of carrying on in the cold session (which re-writes the whole conversation into the cache), type `/clear` (or take the suggestion) and keep going. Need one now? `agentarium doggybag`.
 
 It also packs one before `/compact` or auto-compact and loads it back afterwards, so the file names and decisions a summary drops are still there.
 
-**Turn it off** (`AGENTARIUM_DOGGYBAG=off`) if you never resume work across breaks. Copilot support is best effort. Details: [Using doggybag](reference.md#doggybag).
+**Turn it off** (`AGENTARIUM_DOGGYBAG=off`) if you never resume work across breaks, or keep the notes and leave the prompt box alone with `AGENTARIUM_DOGGYBAG_SUGGEST=off`. Copilot support is best effort. Details: [Using doggybag](reference.md#doggybag).
 
 ---
 

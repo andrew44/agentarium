@@ -527,12 +527,14 @@ Cheaper: /clear and your doggybag (1,450 tokens, .doggybag/latest.md) loads auto
 
 Type `/clear` (or start a new session in the folder) and the `SessionStart` hook loads the latest doggybag into the conversation for you; nothing to paste. `AGENTARIUM_DOGGYBAG_COLD=block` pauses that first cold prompt once (send it again to carry on anyway); `off` stays quiet. Small sessions (under 20,000 tokens of context) are never interrupted.
 
+**Suggested in the prompt box.** You don't have to send a prompt to hear about it. Once a doggybag is packed, the prompt box offers `/clear` as your next prompt, dimmed, where Claude Code puts its own suggestion after a reply: Tab (or the right arrow) takes it and Enter runs it, so coming back to a cold session is two keys. agentarium's mod does this (`hooks/doggybag.ts`), so it needs the Claude Code plugin, in the terminal, the desktop app or VS Code; with mods off you still get the warning above. Each note is offered once, and only if it was packed after the last reply ended: a cold prompt packs one as its turn starts, and once that turn has re-written the cache there's no saving left to offer. Nothing is offered for a session under 20,000 tokens (`AGENTARIUM_DOGGYBAG_COLD_MIN_TOKENS`) or for a note packed before compaction (it's loaded back already) or at session end. A note from before the session started (`claude --resume`) isn't offered either. A note you pack yourself (`agentarium doggybag`) is offered whatever its size. `AGENTARIUM_DOGGYBAG_SUGGEST=off` leaves the prompt box to Claude Code.
+
 **What's in it.** Git branch and changes, tasks, your last few requests, the last reply, files edited, recent commands, an estimate of a full resume against the size of the note, and how to carry on. It is built from the transcript by plain code; **no model is called, so it costs no tokens**.
 
 - `agentarium doggybag` (or `node scripts/doggybag.ts write`) packs one on demand for the folder's latest session.
 - `AGENTARIUM_DOGGYBAG_INJECT=0` only tells you a doggybag exists instead of loading it.
 - **Before compaction too.** `/compact` and auto-compact replace the conversation with a summary, and a summary drops file names and decisions. The `PreCompact` hook packs a doggybag first (`reason` `compact` or `auto-compact`), and the `SessionStart` hook that follows compaction loads it back as context, so nothing the summary left out is lost. It prints nothing at `PreCompact`: Claude Code would read it as compaction instructions.
-- Each one is logged to the `doggybag_events` table.
+- Each one is logged to the `doggybag_events` table. Its metadata (`<session id>.json` beside the note) says what the prompt box should offer next (`suggest`), and `node scripts/doggybag.ts where` prints where a session's metadata goes, for the mod to watch.
 - Copilot CLI support is best effort: its hook payload and transcript format are less documented, so the digest may be thinner. On Copilot it reads the session's own events (`~/.copilot/session-state/<session id>/events.jsonl`), never the whole folder, so a long history of sessions doesn't slow every prompt down.
 
 ---
