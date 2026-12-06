@@ -22,7 +22,11 @@
  *   doggybag.ts start  [source]  SessionStart (startup, /clear): load the folder's latest doggybag;
  *                                (compact): load the note this session packed just before compacting.
  *   doggybag.ts write  [source]  Pack one now (manual use; prints its path).
+ *   doggybag.ts where           Print {"meta": path} of this session's note metadata, for the band (hooks/doggybag.ts).
  * Internal: doggybag.ts watch <jobfile> <token>
+ *
+ * Each note's metadata (<session>.json) carries `suggest`: the next prompt to offer once it is packed,
+ * `/clear` (which loads the note into a fresh session), or null. The band shows it in the prompt box.
  *
  * Env:
  *   AGENTARIUM_DOGGYBAG          on (default) | off
@@ -32,7 +36,10 @@
  *   AGENTARIUM_DOGGYBAG_INJECT   1 (default) = a new session or /clear loads the latest doggybag as
  *                                context; 0 = only say it exists
  *   AGENTARIUM_DOGGYBAG_COLD     warn (default) | block (pause the first cold prompt once) | off
- *   AGENTARIUM_DOGGYBAG_COLD_MIN_TOKENS  only speak up on a cold prompt above this context (default 20000)
+ *   AGENTARIUM_DOGGYBAG_COLD_MIN_TOKENS  only speak up on a cold prompt, or suggest /clear when the cache
+ *                                goes cold, above this context (default 20000)
+ *   AGENTARIUM_DOGGYBAG_SUGGEST  on (default) = once a note is packed, offer /clear as the next prompt in the
+ *                                prompt box (Claude Code); off
  *   AGENTARIUM_DOGGYBAG_MAX_AGE_H  hours a doggybag is offered for (default 24)
  *   AGENTARIUM_DOGGYBAG_KEEP     doggybags kept per folder (default 10)
  *   AGENTARIUM_CACHE_TTL         cache lifetime in seconds (default: detected, 300 or 3600)
@@ -85,6 +92,7 @@ const cfg = {
   inject: () => !['0', 'off', 'no', 'false'].includes(setting('_INJECT', '1').trim().toLowerCase()),
   coldMode: () => setting('_COLD', 'warn').trim().toLowerCase(),
   coldMinTokens: () => intSetting(setting('_COLD_MIN_TOKENS', ''), 20000),
+  suggest: () => setting('_SUGGEST', 'on').trim().toLowerCase() !== 'off',
 }
 
 const nowS = () => Date.now() / 1000
@@ -377,7 +385,19 @@ function build(d: Obj, path: string, sid: string, reason: string): [string, Dige
 }
 
 export type Meta = { session_id: string, cwd: string, source: string, reason: string, written: number,
-  cache_ts: number | null, ttl: number, ctx_tokens: number, handoff_tokens: number, model: string | null, path: string }
+  cache_ts: number | null, ttl: number, ctx_tokens: number, handoff_tokens: number, model: string | null, path: string,
+  /** The next prompt to offer in the prompt box now this note is packed; null for none. */
+  suggest: string | null }
+
+/** What the prompt box should offer once a note is packed for `reason`: `/clear`, which carries on from the
+ *  note in a fresh session. Nothing after compaction (the note is loaded back already), at session end (no
+ *  box left to offer it in), or when the cache went cold on a session too small to be worth leaving. */
+export function suggestion(reason: string, ctxTokens: number): string | null {
+  if (!cfg.suggest()) return null
+  if (reason === 'manual') return '/clear'
+  if (reason === 'cache-expiring' || reason === 'cache-expired') return ctxTokens >= cfg.coldMinTokens() ? '/clear' : null
+  return null
+}
 
 /** Write the doggybag for this session; returns its metadata (or null without a transcript). `clock` is
  *  cacheClock's answer when the caller has just read it. */
@@ -399,8 +419,11 @@ export function pack(d: Obj, source: string, reason: string, clock?: [number | n
     // latest.md is a convenience
   }
   const meta: Meta = { session_id: sid, cwd, source, reason, written: nowS(), cache_ts: lastTs, ttl, ctx_tokens: r.ctx,
-    handoff_tokens: est, model: r.model, path: out }
-  writeFileSync(join(outDir, safe(sid) + '.json'), JSON.stringify(meta), 'utf8')
+    handoff_tokens: est, model: r.model, path: out, suggest: suggestion(reason, r.ctx) }
+  // whole or not at all: the band polls this file and reads it as soon as it changes
+  const metaOut = join(outDir, safe(sid) + '.json')
+  writeFileSync(metaOut + '.tmp', JSON.stringify(meta), 'utf8')
+  renameSync(metaOut + '.tmp', metaOut)
   logDb(meta)
   prune(outDir)
   return meta
@@ -445,9 +468,12 @@ function prune(outDir: string): void {
 
 // ------------------------------------------------------------------ watcher ----------------
 
+/** This session's note metadata: read here, and watched by the band (hooks/doggybag.ts) for a new note. */
+const metaFile = (sid: string, cwd: string) => join(bagDir(cwd), safe(sid) + '.json')
+
 function currentMeta(sid: string, cwd: string): Meta | null {
   try {
-    return JSON.parse(readFileSync(join(bagDir(cwd), safe(sid) + '.json'), 'utf8'))
+    return JSON.parse(readFileSync(metaFile(sid, cwd), 'utf8'))
   } catch {
     return null
   }
@@ -641,6 +667,17 @@ export function prompt(d: Obj, source: string): Obj | null {
   return { systemMessage: msg + lesson }
 }
 
+/** The JSON object on stdin; {} for nothing, bad JSON or anything but an object. */
+function stdinObj(): Obj {
+  try {
+    const raw = readStdin()
+    const v = raw.trim() ? JSON.parse(raw) : {}
+    return isObj(v) ? v : {}
+  } catch {
+    return {}
+  }
+}
+
 /** Newest Claude Code transcript for `cwd` (for a manual `write` run from a terminal). */
 function guessTranscript(cwd: string): string | null {
   const base = join(process.env.CLAUDE_CONFIG_DIR || join(HOME, '.claude'), 'projects')
@@ -668,15 +705,12 @@ export async function main(argv: string[]): Promise<number> {
     if (!cfg.enabled()) return 0
     const source = argv[1] ?? 'claude-code'
     if (Object.hasOwn(hooks, mode)) return hook('doggybag', mode, source, { hooks })
+    if (mode === 'where') {
+      const d = stdinObj()
+      process.stdout.write(JSON.stringify({ meta: metaFile(sessionId(d), d.cwd || '') }) + '\n')
+    }
     if (mode === 'write') {
-      const raw = readStdin()
-      let d: Obj = {}
-      try {
-        const v = raw.trim() ? JSON.parse(raw) : {}
-        d = isObj(v) ? v : {}
-      } catch {
-        d = {}
-      }
+      let d = stdinObj()
       if (!Object.keys(d).length) {
         const t = guessTranscript(process.cwd())
         d = { cwd: process.cwd(), transcript_path: t ?? '', session_id: t ? basename(t, '.jsonl') : null }
